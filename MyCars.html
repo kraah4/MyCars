@@ -90,14 +90,15 @@
     --surface3: #202130;
     --border: #262738;
     --border2: #323450;
+    --input-border: #666b88;
     /* Accent */
     --accent: #6c8fff;
     --accent-dim: rgba(108,143,255,.12);
     --accent2: #f97316;
     /* Text — WCAG AA compliant, all values verified */
-    --text: #ecedf8;        /* 16.2:1 on --surface ✅ */
-    --text2: #9496b4;       /* 5.2:1 on --surface ✅ */
-    --text3: #8587a8;       /* 5.0:1 on --surface ✅ — was #6a6b8a (3.6:1 FAIL) */
+    --text: #ecedf8;        /* 16.2:1 on --surface */
+    --text2: #9496b4;       /* 5.2:1 on --surface */
+    --text3: #8587a8;       /* 5.0:1 on --surface — was #6a6b8a (3.6:1 FAIL) */
     /* Semantic */
     --green: #34d399;
     --green-dim: rgba(52,211,153,.12);
@@ -128,6 +129,7 @@
     --surface3: #e8eaf5;
     --border:   #d2d4e8;
     --border2:  #bbbdd8;
+    --input-border: #8184a4;
     --accent:         #2952d9;
     --accent-dim:     rgba(41,82,217,.10);
     --accent2:        #c25000;
@@ -157,46 +159,37 @@
   /* ── Glass / Frosted theme ─────────────────────── */
   html.theme-glass {
     color-scheme: dark;
-    --bg:       transparent;
-    --surface:  rgba(255,255,255,0.07);
-    --surface2: rgba(255,255,255,0.05);
-    --surface3: rgba(255,255,255,0.04);
-    --border:   rgba(255,255,255,0.11);
-    --border2:  rgba(255,255,255,0.22);
+    --bg:             #0b0d17;
+    --surface:        rgba(197,207,255,.08);
+    --surface2:       rgba(197,207,255,.11);
+    --surface3:       rgba(197,207,255,.15);
+    --raised-surface: #181c2e;
+    --raised-hover:   #242a43;
+    --border:         rgba(207,215,255,.14);
+    --border2:        rgba(207,215,255,.25);
+    --input-border:   #747b99;
+    --text2:          #afb5d0;
+    --text3:          #9ba3c1;
     --accent-dim: rgba(108,143,255,.20);
     --green-dim:  rgba(52,211,153,.18);
     --red-dim:    rgba(248,113,113,.18);
     --amber-dim:  rgba(251,191,36,.18);
   }
-  /* Fixed gradient background — visible through all glass surfaces */
+  /* The app scrolls inside its own viewport, so the background stays in place. */
   html.theme-glass body {
     background:
-      radial-gradient(ellipse at 15% 20%, rgba(108,143,255,0.28) 0%, transparent 52%),
-      radial-gradient(ellipse at 85% 80%, rgba(167,139,250,0.22) 0%, transparent 50%),
-      radial-gradient(ellipse at 60% 10%, rgba(99,102,241,0.15) 0%, transparent 45%),
-      #07080d;
-    background-attachment: fixed;
+      radial-gradient(ellipse at 12% 18%, rgba(108,143,255,.22), transparent 58%),
+      radial-gradient(ellipse at 88% 84%, rgba(167,139,250,.20), transparent 54%),
+      var(--bg);
   }
-  /* Frosted glass effect on key surfaces */
-  html.theme-glass #sidebar,
-  html.theme-glass #topbar,
-  html.theme-glass .modal,
-  html.theme-glass .stat-card,
-  html.theme-glass .settings-card {
-    backdrop-filter: blur(20px) saturate(160%);
-    -webkit-backdrop-filter: blur(20px) saturate(160%);
-  }
-  html.theme-glass #sidebar {
-    box-shadow: 4px 0 32px rgba(0,0,0,.35), inset -1px 0 0 rgba(255,255,255,.08);
-  }
-  html.theme-glass #topbar {
-    box-shadow: 0 1px 0 rgba(255,255,255,.08), 0 4px 24px rgba(0,0,0,.2);
-  }
-  html.theme-glass .modal {
-    box-shadow: 0 24px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.12);
+  /* Opaque surfaces keep overlapping content from showing through. */
+  html.theme-glass #toast,
+  html.theme-glass :is(.modal, .csw-menu, .ac-dropdown, .edit-sticky-bar,
+    .mobile-nav, .mobile-sheet, .diary-month-head) {
+    background: var(--raised-surface);
   }
   html.theme-glass .modal-overlay { background: rgba(0,0,0,.5) }
-  html.theme-glass thead tr { background: rgba(255,255,255,.04) }
+  html.theme-glass :is(.csw-menu, .ac-dropdown) { border-color: var(--border2) }
   html.theme-glass .car-item.inactive-car { opacity: .6 }
   /* Glass theme — nav menu transitions */
   html.theme-glass .nav-btn {
@@ -231,65 +224,13 @@
     animation-duration: .28s;
     animation-timing-function: cubic-bezier(.16, 1, .3, 1);
   }
-  /* Glass theme — chart tooltip: dark opaque surface so text is legible */
-  html.theme-glass .bar-tooltip {
-    background: rgba(6, 7, 18, 0.86);
-    border-color: rgba(255,255,255,0.18);
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
-    box-shadow: 0 8px 36px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.07);
-  }
 
-  /* Glass theme — car switcher bar & dropdown ───── */
-  html.theme-glass #car-switcher {
-    background: rgba(255,255,255,.06);
-    border-bottom-color: rgba(255,255,255,.10);
-  }
-  html.theme-glass .csw-trigger {
-    background: rgba(255,255,255,.07);
-    border-color: rgba(255,255,255,.18);
-  }
-  html.theme-glass .csw-trigger:hover,
-  html.theme-glass .csw-trigger.open {
-    background: rgba(255,255,255,.12);
-  }
-  html.theme-glass .csw-menu {
-    background: rgba(12,14,28,.82);
-    border-color: rgba(255,255,255,.18);
-    backdrop-filter: blur(28px) saturate(180%);
-    -webkit-backdrop-filter: blur(28px) saturate(180%);
-    box-shadow: 0 16px 48px rgba(0,0,0,.70), inset 0 1px 0 rgba(255,255,255,.10);
-  }
-  html.theme-glass .csw-menu-item:hover { background: rgba(255,255,255,.09) }
-  html.theme-glass .csw-menu-item.active { background: rgba(108,143,255,.22); color: var(--accent) }
-  html.theme-glass .csw-menu-sep { background: rgba(255,255,255,.12) }
 
-  /* Glass theme — autocomplete dropdown (Značka / Model in vehicle form).
-     Default background is a translucent surface variable and bleeds through
-     onto the form fields underneath. Give it an opaque frosted surface, like
-     the car-switcher menu, so items remain legible. */
-  html.theme-glass .ac-dropdown {
-    background: rgba(12,14,28,.92);
-    border-color: rgba(255,255,255,.18);
-    backdrop-filter: blur(28px) saturate(180%);
-    -webkit-backdrop-filter: blur(28px) saturate(180%);
-    box-shadow: 0 16px 48px rgba(0,0,0,.70), inset 0 1px 0 rgba(255,255,255,.10);
-  }
-  html.theme-glass .ac-item { color: rgba(255,255,255,.92); }
-  html.theme-glass .ac-item:hover,
-  html.theme-glass .ac-item.ac-selected { background: rgba(108,143,255,.22); color: var(--accent) }
-
-  /* Fallback for browsers without backdrop-filter support */
-  @supports not (backdrop-filter: blur(1px)) {
-    html.theme-glass #sidebar,
-    html.theme-glass #topbar,
-    html.theme-glass .modal,
-    html.theme-glass .stat-card,
-    html.theme-glass .settings-card { background: rgba(15,16,24,0.85) }
-    html.theme-glass .bar-tooltip { background: rgba(6,7,18,0.92) }
-    html.theme-glass #car-switcher { background: rgba(15,16,24,0.85) }
-    html.theme-glass .csw-menu { background: rgba(12,14,28,0.95) }
-    html.theme-glass .ac-dropdown { background: rgba(12,14,28,0.98) }
+  html.theme-glass .csw-trigger { background: var(--surface); border-color: var(--border2) }
+  html.theme-glass .csw-trigger:is(:hover, .open) { background: var(--surface2) }
+  html.theme-glass :is(.csw-menu-item, .ac-item):hover { background: var(--raised-hover) }
+  html.theme-glass :is(.csw-menu-item.active, .ac-item.ac-selected) {
+    background: var(--accent-dim); color: var(--accent);
   }
 
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
@@ -300,7 +241,7 @@
   /* height: 100vh (fallback) + 100dvh (modern browsers — does not shift when
      the URL bar shows/hides in Safari/Chrome). Android Samsung Internet supports dvh since v14. */
   #app { display: flex; height: 100vh; height: 100dvh; overflow: hidden; position: relative }
-  #sidebar { width: var(--sidebar-w); min-width: var(--sidebar-w); background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; transition: transform .25s cubic-bezier(.4,0,.2,1); z-index: 100 }
+  #sidebar { width: var(--sidebar-w); min-width: var(--sidebar-w); background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; transition: transform .25s cubic-bezier(.4,0,.2,1); z-index: 100 }
   #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0 }
   /* #topbar: height grows by safe-area-inset-top (Dynamic Island / status bar / punch-hole);
      content is vertically centered inside the 60px zone BELOW the safe-area padding. Horizontal
@@ -310,42 +251,20 @@
      the last row can be scrolled ABOVE the indicator and does not stay hidden below it. */
   #content-scroll { flex: 1; overflow-y: auto; padding-bottom: var(--sab) }
   .content-inner { max-width: 1400px; margin: 0 auto; padding: 26px max(26px, var(--sar)) 26px max(26px, var(--sal)) }
-  #sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 99; backdrop-filter: blur(2px) }
-  #sidebar-overlay.active { display: block }
 
   /* Mobile: sidebar as a drawer */
   @media (max-width: 768px) {
-    /* Drawer: safe-area padding so the menu header does not slide under the status bar
-       and the bottom of the drawer does not collide with the home indicator / Android
-       gesture bar. padding-left covers landscape Dynamic Island on the left.
-       height: 100dvh fallback for Chrome/Safari with the URL bar. */
-    #sidebar { position: fixed; top: 0; left: 0; height: 100vh; height: 100dvh; width: min(85vw, 300px); min-width: 0; transform: translateX(-100%); box-shadow: 4px 0 24px rgba(0,0,0,.5); padding-top: var(--sat); padding-bottom: var(--sab); padding-left: var(--sal) }
-    #sidebar.open { transform: translateX(0) }
-    .content-inner { padding: 20px max(16px, var(--sar)) 20px max(16px, var(--sal)) }
-    #topbar { padding: var(--sat) max(14px, var(--sar)) 0 max(14px, var(--sal)); gap: 8px }
-    /* Hide desktop search bar on mobile */
-    .topbar-search-wrap { display: none }
-    /* Title fills remaining space */
-    .topbar-title { display: block; flex: 1 }
-    /* ── All topbar icon buttons: identical 40×40px ── */
-    #menu-toggle { display: flex !important }
-    #search-toggle { display: flex !important }
-    #menu-toggle,
-    #search-toggle,
-    #add-fuel-btn,
-    #add-record-btn {
-      width: 40px !important; height: 40px !important;
-      min-height: 40px !important; padding: 0 !important;
-      border-radius: var(--radius-sm) !important;
-      flex-shrink: 0 !important;
-      align-items: center !important; justify-content: center !important;
+    #sidebar { display: none }
+    #app { padding-top: var(--sat) }
+    .content-inner { padding: 16px max(16px, var(--sar)) 20px max(16px, var(--sal)) }
+    #topbar {
+      height: auto; min-height: 60px; padding: 6px max(16px, var(--sar)) 6px max(16px, var(--sal));
+      border-bottom: 0; background: none;
     }
-    #add-fuel-btn .btn-label,
-    #add-record-btn .btn-label { display: none !important }
-    #add-fuel-btn .btn-icon,
-    #add-record-btn .btn-icon { display: inline !important; font-size: 1.15rem !important; line-height: 1 }
-    .stats-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 12px }
-    .two-col { grid-template-columns: 1fr !important }
+    #topbar .topbar-title { font-size: 1.25rem }
+    .topbar-search-wrap, #add-fuel-btn, #add-record-btn { display: none !important }
+    #search-toggle:not([hidden]) { display: flex; width: 44px; height: 44px }
+    .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 12px }
     .doc-row { grid-template-columns: 1fr 1fr !important }
     .settings-grid { grid-template-columns: 1fr !important }
     table { font-size: .82rem }
@@ -354,23 +273,12 @@
     #topbar-vehicle { display: none }
   }
   @media (max-width: 600px) {
-    .bar-chart-yaxis { width: 34px }
-    .bar-chart-inner { margin-left: 38px }
-    .bar-chart-ylabel { font-size: .68rem; padding-right: 4px }
-    .bar-chart { height: 130px }
-    .bar-label { font-size: .68rem }
-    .bar-chart-header { flex-direction: column; align-items: flex-start; gap: 6px }
-    /* Make chart container scroll horizontally on tiny screens so bars aren’t squashed */
-    .bar-chart-outer { min-width: 280px }
-    /* Cat chart: compress on small screens */
-    .cat-row-name { width: 90px; font-size: .72rem }
-    .cat-row-val { min-width: 72px; font-size: .72rem }
     /* Car header: single line meta */
     .car-header-dot { display: none }
     .car-header { padding: 12px 14px; gap: 10px }
   }
   @media (max-width: 480px) {
-    .stats-grid { grid-template-columns: 1fr 1fr !important; gap: 10px }
+    .stats-grid { gap: 10px }
     .doc-row { grid-template-columns: 1fr !important }
     /* FIX (mobile audit): kompaktn\u011bj\u0161\u00ed stat-card aby \u010d\u00edsla typu
        "2 500 000 K\u010d" nep\u0159et\u00e9kala ven na 320px telefonech. */
@@ -378,9 +286,6 @@
     .stat-value { font-size: 1.25rem }
     .stat-label { font-size: .66rem }
     .stat-sub { font-size: .66rem }
-    /* Topbar on very narrow screens: reduce gap so all 4 icons fit.
-       safe-area max() ensures the buttons stay accessible under a landscape Dynamic Island. */
-    #topbar { padding: var(--sat) max(10px, var(--sar)) 0 max(10px, var(--sal)); gap: 6px }
     .content-inner { padding: 16px max(12px, var(--sar)) 16px max(12px, var(--sal)) }
     /* Car switcher menu spans the full viewport width beneath the topbar. */
     .csw-menu { left: 8px !important; right: 8px !important; min-width: 0 !important; max-width: none !important; width: auto !important }
@@ -390,8 +295,6 @@
     .stats-grid { grid-template-columns: 1fr !important }
   }
 
-  /* Hamburger — visiblen only mobile */
-  #menu-toggle { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid var(--border2); background: none; border-radius: var(--radius-sm); color: var(--text2); cursor: pointer; font-size: 1.15rem; flex-shrink: 0 }
 
   /* ── Sidebar ────────────────────────────────── */
   .sidebar-logo { padding: 24px 20px 20px; border-bottom: 1px solid var(--border) }
@@ -437,7 +340,7 @@
   #search-toggle {
     display: none; /* shown via media query */
     align-items: center; justify-content: center;
-    width: 40px; height: 40px;  /* matches hamburger & action buttons on mobile */
+    width: 40px; height: 40px;
     border: 1px solid var(--border2); background: none;
     border-radius: var(--radius-sm); color: var(--text2);
     cursor: pointer; font-size: 1.15rem; flex-shrink: 0;
@@ -458,7 +361,7 @@
     z-index: 98;
     box-shadow: 0 8px 32px rgba(0,0,0,.45);
   }
-  #search-overlay.open { display: block }
+  @media (max-width: 768px) { #search-overlay.open { display: block } }
   #search-overlay-wrap { position: relative }
   #search-overlay-input {
     width: 100%; background: var(--surface2); border: 1px solid var(--border);
@@ -474,7 +377,7 @@
     font-size: 1.1rem; padding: 4px; line-height: 1; transition: color .12s;
   }
   #search-overlay-clear:hover { color: var(--text) }
-  
+
   .btn { display: inline-flex; align-items: center; gap: 7px; padding: 9px 18px; border-radius: var(--radius-sm); font-family: var(--font); font-size: .875rem; font-weight: 500; cursor: pointer; border: 1px solid transparent; transition: all .14s; white-space: nowrap; min-height: 44px }
   .btn-primary { background: var(--accent); color: #02061a; border-color: var(--accent) }
   .btn-primary:hover { filter: brightness(1.1) }
@@ -493,7 +396,7 @@
 
   /* ── Stat cards ─────────────────────────────── */
   .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 14px; margin-bottom: 26px }
-  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 20px; position: relative; overflow: hidden }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 20px; position: relative; overflow: hidden; overflow-wrap: anywhere }
   .stat-card::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; border-radius: var(--radius) var(--radius) 0 0 }
   .stat-card.yellow::after { background: var(--accent) }
   .stat-card.orange::after { background: var(--accent2) }
@@ -506,6 +409,18 @@
   /* FIXED: was --text2 with opacity:.75 → effective contrast 3.7:1 FAIL. Now explicit --text2 = 5.2:1 PASS */
   .stat-sub { font-size: .75rem; color: var(--text2); margin-top: 6px; font-family: var(--font-mono) }
 
+  .consumption-toggle { font: inherit; text-align: start; color: var(--text); cursor: pointer }
+  .consumption-toggle > span:not(.consumption-corner) { display: block }
+  .consumption-toggle:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px }
+  @media (hover: hover) {
+    .consumption-toggle:hover { border-color: var(--accent2) }
+  }
+  .consumption-corner { position: absolute; right: 0; bottom: 0; width: 30px; height: 30px;
+    background: var(--accent2); clip-path: polygon(100% 0, 100% 100%, 0 100%); pointer-events: none }
+  .consumption-corner::before { content: ''; position: absolute; right: 6px; bottom: 6px;
+    width: 7px; height: 7px; border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg) }
+  .consumption-toggle[aria-expanded="true"] .consumption-corner::before { transform: rotate(225deg) }
+
   /* ── Tables ─────────────────────────────────── */
   .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden }
   .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; position: relative }
@@ -513,6 +428,35 @@
   .table-scroll::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 32px; background: linear-gradient(to left, var(--surface), transparent); pointer-events: none; opacity: 0; transition: opacity .2s }
   .table-scroll.scrollable::after { opacity: 1 }
   .table-header { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--border); background: transparent; flex-wrap: wrap }
+  .section-action-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px }
+  .section-action-header .section-title { margin: 0; flex: 1 1 130px }
+  .section-action-header p { flex: 1 1 100%; color: var(--text2); font-size: .85rem }
+  .section-disclosure { margin-top: 16px }
+  .section-disclosure summary { cursor: pointer; min-height: 44px; padding-block: 10px; margin-bottom: 8px }
+  .section-disclosure summary::marker { color: var(--accent) }
+  .section-disclosure summary:focus-visible, .diary-toolbar .search-input:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .diary-toolbar .search-input { border-color: var(--input-border); min-height: 44px }
+  .history-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px }
+  .history-header h2 { margin: 0 }
+  .history-count { color: var(--text3); font-size: .85rem; font-weight: 400 }
+  .history-add { justify-content: center; white-space: normal; text-align: center }
+  .history-filters { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px }
+  .history-filters :is(.search-input, .filter-select) {
+    border-color: var(--input-border); min-height: 44px; max-width: 100%;
+  }
+  .history-filters :is(.search-input, .filter-select):focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .history-pagination { justify-content: flex-end }
+  .history-pagination .page-btn { min-width: 44px; min-height: 44px }
+  .history-empty { text-align: center; padding: 28px 16px; color: var(--text2); white-space: normal }
+  @media (max-width: 600px) {
+    .history-header { padding: 12px }
+    .history-add { max-width: 48vw; padding-inline: 10px }
+    .history-filters :is(.search-input, .filter-select) { width: 100%; font-size: 1rem }
+  }
   .table-header-title { font-size: .95rem; font-weight: 600; flex: 1; letter-spacing: -.01em }
   .search-input { background: var(--surface2); border: 1px solid var(--border); color: var(--text); font-family: var(--font); font-size: .85rem; padding: 9px 13px; border-radius: var(--radius-sm); width: 190px; transition: border-color .15s; min-height: 40px }
   .search-input:focus { outline: none; border-color: var(--accent) }
@@ -525,7 +469,7 @@
   html.theme-bright .filter-select option,
   html.theme-bright .form-select option { background: #f3f4fb; color: #0d0e1a; }
   html.theme-glass .filter-select option,
-  html.theme-glass .form-select option { background: #0d0f1a; color: #ecedf8; }
+  html.theme-glass .form-select option { background: var(--raised-surface); color: var(--text) }
   table { width: 100%; border-collapse: collapse; min-width: 500px }
   thead tr { background: var(--surface2) }
   /* FIXED: was .72rem + color:--text2 → now .75rem + color:--text3(fixed) for column headers */
@@ -561,18 +505,16 @@
   .class-badge.veteran         { background: rgba(176,91,71,.18); color: #c89570 }
   .class-badge.for-sale-price  { background: rgba(255,107,53,.10); color: #ff6b35 }
   /* Archivovaná karta — ztlumená */
-  .fleet-card.archived { opacity: .65 }
-  .fleet-card.archived:hover { opacity: .95 }
 
   /* ── Row actions ────────────────────────────── */
   .row-actions { display: flex; gap: 4px; opacity: 0; transition: opacity .15s }
-  tbody tr:hover .row-actions { opacity: 1 }
+  tbody tr:hover .row-actions, .row-actions:focus-within { opacity: 1 }
   /* Touch devices: always show row actions (no hover available) */
   @media (hover: none) { .row-actions { opacity: 1 } }
   .row-btn { width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--border2); background: none; color: var(--text2); cursor: pointer; font-size: 1.05rem; display: flex; align-items: center; justify-content: center; transition: all .12s; flex-shrink: 0 }
   .row-btn:hover { background: var(--surface3); color: var(--text) }
   .row-btn.del:hover { border-color: var(--red); color: var(--red) }
-  .row-btn .edit-icon { display: inline-block; transform: rotate(90deg); line-height: 1 }
+  .compact-action { padding: 4px 8px; min-height: 36px; font-size: .78rem }
 
   /* ── Modals ─────────────────────────────────── */
   /* Overlay padding uses max(baseline, safe-area) — on iPhone landscape with a
@@ -580,7 +522,7 @@
      (env=0) it stays at 20px. */
   .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: max(20px, var(--sat)) max(20px, var(--sar)) max(20px, var(--sab)) max(20px, var(--sal)); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity .2s }
   .modal-overlay.open { opacity: 1; pointer-events: all }
-  .modal { background: var(--surface); border: 1px solid var(--border2); border-radius: 12px; width: 100%; max-width: 600px; max-height: 90vh; overflow-y: auto; transform: translateY(12px); transition: transform .2s; box-shadow: 0 24px 64px rgba(0,0,0,.5) }
+  .modal { background: var(--surface); border: 1px solid var(--border2); border-radius: 12px; width: 100%; max-width: 600px; max-height: 90vh; max-height: min(90vh, 100%); overflow-y: auto; transform: translateY(12px); transition: transform .2s; box-shadow: 0 24px 64px rgba(0,0,0,.5) }
   .modal.wide { max-width: 700px }
   .modal-overlay.open .modal { transform: translateY(0) }
   /* Mobile: modal as a bottom sheet — easier thumb reach.
@@ -589,7 +531,7 @@
      bottom edge); safe-area-bottom is handled in .modal-foot below. */
   @media (max-width: 600px) {
     .modal-overlay { align-items: flex-end; padding: var(--sat) 0 0 0 }
-    .modal { border-radius: 20px 20px 0 0; max-height: 92vh; max-height: 92dvh; max-width: 100%; transform: translateY(100%) }
+    .modal { border-radius: 20px 20px 0 0; max-height: 92vh; max-height: min(92dvh, 100%); max-width: 100%; transform: translateY(100%) }
     .modal.wide { max-width: 100% }
     .modal-overlay.open .modal { transform: translateY(0) }
     /* 1-column form — fields are wide enough for thumb entry */
@@ -612,9 +554,14 @@
   .form-group { display: flex; flex-direction: column; gap: 6px }
   .form-label { font-size: .78rem; font-weight: 600; color: var(--text2); letter-spacing: .02em }
   .form-label.required::after { content: ' *'; color: var(--accent) }
-  .form-input, .form-select, .form-textarea { background: var(--surface2); border: 1px solid var(--border); color: var(--text); font-family: var(--font); font-size: .9rem; padding: 10px 13px; border-radius: var(--radius-sm); transition: border-color .15s; width: 100% }
+  .form-input, .form-select, .form-textarea { background: var(--surface2); border: 1px solid var(--input-border); color: var(--text); font-family: var(--font); font-size: .9rem; padding: 10px 13px; border-radius: var(--radius-sm); transition: border-color .15s; width: 100% }
   .form-input:focus, .form-select:focus, .form-textarea:focus { outline: none; border-color: var(--accent) }
+  .form-input:focus-visible, .form-select:focus-visible, .form-textarea:focus-visible, .btn:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
   .form-input.error { border-color: var(--red) }
+  .form-errors:not(:empty) { display: grid; gap: 4px; margin-top: 8px }
+  .record-stats { margin-bottom: 18px }
   .form-error { font-size: .78rem; color: var(--red) }
   .form-textarea { resize: vertical; min-height: 68px }
   /* Time-double — custom HH:MM built from two number inputs, styled like
@@ -633,32 +580,85 @@
   /* ── Charts ─────────────────────────────────── */
   .chart-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; overflow: visible }
   /* ── Bar chart ───────────────────────────────── */
-  .bar-chart-outer { position: relative; margin-top: 4px }
-  .bar-chart-yaxis { position: absolute; left: 0; top: 0; bottom: 22px; width: 48px; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none }
+  .bar-chart-outer { --plot-top: 22px; position: relative; margin-top: 4px }
+  .bar-chart-yaxis { position: absolute; left: 0; top: var(--plot-top); height: 138px; width: 48px; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none }
   /* FIXED: was .65rem → .72rem (12px minimum for non-decorative text) */
   .bar-chart-ylabel { font-size: .72rem; color: var(--text2); text-align: right; padding-right: 8px; line-height: 1; font-family: var(--font-mono) }
-  .bar-chart-inner { margin-left: 52px; position: relative; overflow: visible; min-width: 0 }
+  .bar-chart-inner { min-width: calc(var(--month-count) * 44px); position: relative; overflow: visible }
+  .bar-chart-scroll { margin-left: 52px; padding-top: var(--plot-top); overflow-x: auto }
+  .bar-chart-plot { position: absolute; inset: 0 0 22px 0; pointer-events: none }
   .bar-chart-gridlines { position: absolute; inset: 0 0 22px 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; z-index: 0 }
   .bar-chart-gridline { width: 100%; border-top: 1px solid var(--border) }
-  .bar-chart-avgline { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--accent); opacity: .45; pointer-events: none; z-index: 2 }
+  .bar-chart-zero { border-top-color: var(--border2) }
+  .bar-chart-avgline { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--accent); opacity: .85; pointer-events: none; z-index: 2 }
   .bar-chart-avglabel { position: absolute; right: 0; font-size: .72rem; color: var(--accent); opacity: .8; font-family: var(--font-mono); transform: translateY(-110%); white-space: nowrap }
-  .bar-chart-total { font-size: .75rem; color: var(--text2); display: flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0 }
+  .bar-chart-total { font-size: .75rem; color: var(--text2); display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
   .bar-chart-total::before { content: ''; display: inline-block; width: 16px; border-top: 1.5px dashed var(--text3) }
-  .bar-chart { display: flex; align-items: flex-end; gap: 4px; height: 160px; position: relative; z-index: 1; overflow: visible; min-width: 0 }
-  .bar-col { flex: 1; display: grid; grid-template-rows: 1fr 22px; gap: 0; align-items: end; justify-items: center; height: 100%; position: relative; cursor: pointer }
-  .bar-col .bar-tooltip { display: none; position: absolute; top: 0; z-index: 100 }
-  .bar-col:hover .bar-tooltip,
-  .bar-col.pinned .bar-tooltip { display: block }
-  .bar-stack { width: 100%; display: flex; flex-direction: column; justify-content: flex-end; border-radius: 4px 4px 0 0; overflow: hidden; transition: filter .15s; grid-row: 1; align-self: end; z-index: 10 }
+  .bar-chart { display: flex; align-items: flex-end; gap: 0; height: 160px; position: relative; z-index: 1; overflow: visible; min-width: 0 }
+  .bar-col { flex: 1; min-width: 44px; margin: 0; padding: 0 3px; border: 0; background: none; font: inherit; display: grid; grid-template-rows: 1fr 22px; gap: 0; align-items: end; justify-items: center; height: 100%; position: relative; cursor: pointer }
+  .bar-stack { width: 100%; position: relative; overflow: hidden; transition: filter .15s; grid-row: 1; align-self: stretch; z-index: 10 }
   .bar-col:hover .bar-stack { filter: brightness(1.15) }
-  .bar-col.pinned .bar-stack { filter: brightness(1.2) }
-  .bar-segment { width: 100%; min-height: 2px }
-  .bar-segment:first-child { border-radius: 4px 4px 0 0 }
-  .bar-tooltip { display: none; position: absolute; top: 0; background: var(--surface3); border: 1px solid var(--border2); padding: 10px 14px; border-radius: 10px; font-size: .78rem; white-space: nowrap; z-index: 100; pointer-events: none; min-width: 160px; max-width: 240px; line-height: 1.9; box-shadow: 0 8px 32px rgba(0,0,0,.55) }
-  .bar-tooltip.tip-left { left: 0; transform: none }
-  .bar-tooltip.tip-center { left: 50%; transform: translateX(-50%) }
-  .bar-tooltip.tip-right { right: 0; left: auto; transform: none }
-  /* FIXED: was .68rem → .72rem */
+  .bar-col[aria-pressed="true"] { background: var(--accent-dim); border-radius: 4px }
+  .bar-col[aria-pressed="true"] .bar-label { color: var(--text); font-weight: 700 }
+  :is(.bar-col, .bar-chart-scroll, .cmp-sort, .cmp-table-wrap, .analytics-tab):focus-visible {
+    outline: 2px solid var(--accent); outline-offset: -2px;
+  }
+  .bar-service { background: var(--red) }
+  .bar-fuel { background: var(--accent) }
+  .chart-month-details {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 12px; margin-top: 14px; font-size: .85rem;
+  }
+  .chart-month-total, .chart-month-breakdown, .chart-month-items li {
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
+  }
+  .chart-month-breakdown { color: var(--text2); margin-top: 4px }
+  .chart-month-breakdown strong { color: var(--text); padding-left: 4px }
+  .chart-month-items { list-style: none; border-top: 1px solid var(--border); margin-top: 8px; padding: 8px 0 0 }
+  .chart-month-items li { overflow-wrap: anywhere }
+  .consumption-trend { grid-column: 1 / -1; min-width: 0 }
+  .consumption-trend h3 { font-size: .95rem; margin: 0 0 10px }
+  .consumption-series + .consumption-series { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border) }
+  .trend-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
+    color: var(--text2); font-size: .78rem }
+  .trend-legend strong { color: var(--text) }
+  .trend-key { display: inline-flex; align-items: center; gap: 5px }
+  .trend-key::before { content: ''; display: inline-block }
+  .trend-key-point::before { width: 8px; height: 8px; border-radius: 50%; background: var(--text2) }
+  .trend-key-line::before { width: 16px; border-top: 2px solid var(--accent2) }
+  .trend-scroll { overflow-x: auto }
+  .trend-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+  .trend-chart { min-width: var(--trend-width); padding: 18px 34px 8px 48px }
+  .trend-plot { height: 140px; position: relative }
+  .trend-gridline { position: absolute; width: 100%; border-top: 1px solid var(--border); pointer-events: none }
+  .trend-gridline span { position: absolute; right: calc(100% + 6px); transform: translateY(-50%) }
+  .trend-gridline span, .trend-dates { font: .7rem var(--font-mono); color: var(--text2); white-space: nowrap }
+  .trend-line { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--accent2);
+    overflow: visible; pointer-events: none }
+  .trend-first { position: absolute; width: 11px; height: 11px; border: 2px solid var(--accent2);
+    border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none }
+  .trend-point { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px;
+    display: grid; place-items: center; padding: 0; border: 0; background: transparent; cursor: pointer }
+  .trend-point::before { content: ''; width: 8px; height: 8px; background: var(--text2);
+    border: 1px solid var(--surface); border-radius: 50% }
+  .trend-point[aria-pressed="true"], .trend-point:focus-visible { z-index: 1 }
+  .trend-point:is([aria-pressed="true"], :hover, :focus-visible)::before { width: 12px; height: 12px;
+    background: var(--text); border-color: var(--accent2) }
+  .trend-point:focus-visible { outline: 2px solid var(--accent); border-radius: 50% }
+  .trend-dates { position: relative; height: 15px; margin-top: 15px }
+  .trend-dates span { position: absolute; transform: translateX(-50%) }
+  .trend-selection { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 6px 10px; margin-top: 8px }
+  .trend-detail, .trend-empty { color: var(--text2); font-size: .85rem; overflow-wrap: anywhere }
+  .trend-controls { display: flex; gap: 4px; margin-inline-start: auto }
+  .trend-controls .row-btn { width: 44px; height: 44px }
+  .trend-controls [aria-disabled="true"] { opacity: .5; cursor: default }
+  .comparison-hint { color: var(--text2); font-size: .85rem; margin: 0 0 8px }
+  .cmp-sort { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; min-height: 44px; padding: 0 4px }
+
+  .fleet-edit { margin-inline-start: auto; font-size: .78rem; padding: 6px 12px; min-height: 36px }
+  .bar-segment { position: absolute; left: 0; width: 100% }
+  .bar-segment:last-child { border-radius: 4px 4px 0 0 }
   .bar-label { grid-row: 2; height: 22px; line-height: 22px; margin: 0; align-self: start; font-size: .72rem; color: var(--text2); text-align: center; font-family: var(--font-mono); overflow: hidden; width: 100% }
   .bar-chart-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; flex-wrap: wrap }
   .bar-chart-legend { display: flex; gap: 14px; flex-wrap: wrap }
@@ -668,16 +668,29 @@
   .cat-row-name { font-size: .82rem; color: var(--text2); width: 140px; min-width: 90px; flex-shrink: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
   .cat-bar-wrap { flex: 1; height: 7px; background: var(--surface3); border-radius: 4px; overflow: hidden }
   .cat-bar-fill { height: 100%; border-radius: 4px; transition: width .5s ease }
-  .cat-row-val { font-size: .78rem; color: var(--text); min-width: 86px; max-width: 120px; text-align: right; font-family: var(--font-mono); flex-shrink: 0 }
+  .cat-row-val { font-size: .78rem; color: var(--text); min-width: 86px; max-width: 120px; text-align: right; font-family: var(--font-mono); flex-shrink: 0; overflow-wrap: anywhere }
+
+  @media (max-width: 600px) {
+    .chart-wrap { padding: 12px }
+    .bar-chart-scroll { margin-left: 38px }
+    .bar-chart-yaxis { width: 36px }
+    .bar-chart-ylabel { font-size: .68rem; padding-right: 4px }
+    .bar-label { font-size: .68rem }
+    .bar-chart-header { flex-direction: column; align-items: flex-start; gap: 6px }
+    .cat-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px }
+    .cat-row-name { width: auto; min-width: 0; font-size: .72rem; white-space: normal; overflow-wrap: anywhere }
+    .cat-row-val { grid-column: 2; grid-row: 1; min-width: 0; font-size: .72rem }
+    .cat-bar-wrap { grid-row: 2; grid-column: 1 / -1 }
+  }
 
   /* ── Analytics tabs ─────────────────────────── */
   .analytics-tabs { display: flex; gap: 2px; margin-bottom: 24px; border-bottom: 1px solid var(--border); }
-  .analytics-tab { background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--text2); font: 500 .875rem var(--font); padding: 8px 18px 10px; cursor: pointer; transition: color .15s, border-color .15s; border-radius: 0; }
+  .analytics-tab { background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--text2); font: 500 .875rem var(--font); min-height: 44px; padding: 8px 18px 10px; cursor: pointer; transition: color .15s, border-color .15s; border-radius: 0; }
   .analytics-tab:hover { color: var(--text); }
   .analytics-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 
   /* ── Comparison ranking cards ───────────────── */
-  .cmp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; margin-bottom: 28px }
+  .cmp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px; margin-bottom: 28px }
   .cmp-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px }
   .cmp-card-title { font-size: .72rem; font-weight: 700; color: var(--text2); margin-bottom: 14px; letter-spacing: .03em }
   .cmp-row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px }
@@ -696,7 +709,11 @@
   .cmp-row.cmp-worst .cmp-row-val { color: var(--red) }
   .cmp-row.cmp-na .cmp-bar-wrap { display: none }
   .cmp-row.cmp-na .cmp-row-val { color: var(--text3) }
-  @media(max-width:600px){ .cmp-bar-wrap { width: 48px } .cmp-grid { grid-template-columns: 1fr } }
+  @media (max-width: 600px) {
+    .cmp-bar-wrap { width: 48px }
+    .cmp-grid { grid-template-columns: minmax(0, 1fr) }
+    .cmp-row-name { white-space: normal; overflow-wrap: anywhere }
+  }
 
   /* ── Comparison detail table ────────────────── */
   .cmp-table-section { margin-bottom: 28px }
@@ -707,27 +724,45 @@
   .cmp-table th, .cmp-table td { padding: 9px 14px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap }
   .cmp-table tr:last-child td { border-bottom: none }
   .cmp-table th:first-child, .cmp-table td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 130px; max-width: 180px; overflow: hidden; text-overflow: ellipsis }
-  .cmp-table thead th { font-size: .7rem; font-weight: 700; color: var(--text2); letter-spacing: .02em; background: var(--surface2); text-transform: none }
+  .cmp-table thead th { cursor: default; font-size: .78rem; font-weight: 700; color: var(--text2); letter-spacing: .02em; background: var(--surface2); text-transform: none }
   .cmp-table thead th:first-child { background: var(--surface2) }
   .cmp-table tbody tr:hover td { background: var(--surface2) }
   .cmp-table tbody tr:hover td:first-child { background: var(--surface2) }
+  html.theme-glass .cmp-table :is(th, td):first-child { background: var(--raised-surface) }
+  html.theme-glass .cmp-table thead th:first-child,
+  html.theme-glass .cmp-table tbody tr:hover td:first-child { background: var(--raised-hover) }
   .cmp-table .cell-best { color: var(--green); font-weight: 600 }
   .cmp-table .cell-worst { color: var(--red) }
   .cmp-table .cell-na { color: var(--text3) }
   .cmp-table td:first-child { font-weight: 500 }
 
   /* ── Alerts ─────────────────────────────────── */
-  .alerts-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px }
-  .alert-item { display: flex; align-items: center; gap: 12px; padding: 13px 18px; border-radius: var(--radius); border: 1px solid; font-size: .875rem }
-  .alert-item.warn { border-color: rgba(245,158,11,.3); background: var(--amber-dim); color: var(--amber) }
-  .alert-item.danger { border-color: rgba(239,68,68,.3); background: var(--red-dim); color: var(--red) }
-  .alert-item.info { border-color: rgba(99,102,241,.3); background: rgba(99,102,241,.08); color: var(--blue) }
-  .alert-icon { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: currentColor; align-self: flex-start; margin-top: 6px }
-  .alert-text { flex: 1 }
-  .alert-text strong { display: block }
-  /* FIXED: opacity:.7 on colored text → explicit color inherit without opacity degradation */
-  .alert-text small { color: inherit; opacity: .82 }
-
+  .vehicle-attention { margin-bottom: 20px; min-width: 0 }
+  .fleet-card .vehicle-attention { margin-bottom: 2px }
+  .vehicle-attention h3 { font-size: .9rem; font-weight: 650; margin: 0 0 8px }
+  .vehicle-attention p { color: var(--text2); font-size: .8rem; margin: 6px 0 0 }
+  .alerts-list { list-style: none; display: grid; gap: 5px; padding: 0; margin: 0 }
+  .alert-item {
+    --alert-color: var(--blue);
+    display: grid; grid-template-columns: minmax(5.2rem, auto) minmax(0, 1fr);
+    gap: 9px; align-items: baseline; padding: 8px 10px;
+    background: var(--surface2); border-inline-start: 3px solid var(--alert-color);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: .875rem;
+  }
+  [data-vignette-car] { touch-action: pan-y pinch-zoom; transform: translateX(var(--vignette-swipe, 0px)) }
+  .alert-item[data-vignette-car] { grid-template-columns: minmax(5.2rem, auto) minmax(0, 1fr) auto; align-items: center }
+  .vignette-remove { min-height: 44px; padding: 5px 9px; font-size: .78rem }
+  .reminder-actions { display: flex; justify-content: flex-end; margin-top: 8px }
+  @media (max-width: 420px) {
+    .alert-item[data-vignette-car] { grid-template-columns: minmax(5.2rem, auto) minmax(0, 1fr) }
+    .alert-item .vignette-remove { grid-column: 2; justify-self: end }
+  }
+  .alert-item.warn { --alert-color: var(--amber) }
+  .alert-item.danger { --alert-color: var(--red) }
+  .vehicle-alert-status { color: var(--alert-color); font-size: .78rem; font-weight: 600 }
+  .alert-text { min-width: 0; overflow-wrap: anywhere }
+  .alert-text strong, .alert-text small { display: block }
+  .alert-text small { color: var(--text2); font-size: .8rem }
   /* ── Reminder cards ─────────────────────────── */
   .reminders-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-bottom: 24px }
   .reminder-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px }
@@ -772,11 +807,7 @@
   .job-cost strong { color: var(--text); font-weight: 600 }
   .job-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--border) }
   .job-actions .btn { font-size: .76rem; padding: 6px 11px; min-height: 32px }
-  .job-section-collapse { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; padding: 6px 0 }
   /* Sections with a chevron need more breathing room between the border-left and the chevron so the arrow does not "stick" to the blue strip (overrides section-title padding-left: 10px). */
-  .section-title.job-section-collapse { padding-left: 18px }
-  .job-section-collapse .chev { transition: transform .2s; color: var(--text3); font-size: .7rem }
-  .job-section-collapse.collapsed .chev { transform: rotate(-90deg) }
   .job-task-row { display: flex; align-items: center; gap: 8px }
   .job-task-row input.form-input { flex: 1 }
   .job-task-row .row-btn { flex-shrink: 0 }
@@ -795,7 +826,7 @@
   @media (max-width: 720px) {
     .diary-toolbar { gap: 6px; margin-bottom: 12px; flex-wrap: nowrap; align-items: center }
     .diary-search-wrap { flex: 0 1 45%; min-width: 0 }
-    .diary-search { font-size: .82rem; padding: 8px 10px }
+    .diary-search { font-size: 1rem; padding: 8px 10px }
     /* Chips in a single scrolling row — saves vertical space */
     .diary-chips {
       flex: 1 1 auto;
@@ -829,15 +860,15 @@
   .diary-date { font-weight: 600; color: var(--text2) }
   .diary-car { display: inline-flex; align-items: center; gap: 5px; color: var(--text2) }
   .diary-car-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0 }
-  .diary-car-name { font-family: var(--font); font-weight: 500 }
+  .diary-car-name { font-family: var(--font); font-weight: 500; overflow-wrap: anywhere }
   .diary-car-plate { font-family: var(--font-mono); font-size: .7rem; color: var(--text3); padding: 1px 5px; border: 1px solid var(--border); border-radius: 3px }
-  .diary-item-title { font-size: .92rem; font-weight: 500; color: var(--text); line-height: 1.3 }
+  .diary-item-title { font-size: .92rem; font-weight: 500; color: var(--text); line-height: 1.3; overflow-wrap: anywhere }
   .diary-item-meta { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: .8rem }
   .diary-cat-badge { display: inline-block; padding: 1px 8px; border-radius: 20px; font-size: .72rem; font-weight: 500; white-space: nowrap }
   .diary-sub { color: var(--text2) }
   .diary-odo { color: var(--text3); font-family: var(--font-mono); font-size: .76rem }
   .diary-cost { color: var(--accent); font-weight: 600; font-family: var(--font-mono); font-size: .8rem; margin-left: auto }
-  .diary-item-note { font-size: .78rem; color: var(--text3); font-style: italic; margin-top: 2px }
+  .diary-item-note { font-size: .78rem; color: var(--text3); font-style: italic; margin-top: 2px; overflow-wrap: anywhere }
 
   /* In-service badge on fleet card */
   .fleet-doc-pill.in_service { background: var(--accent-dim); color: var(--accent); border-color: rgba(108,143,255,.25); font-weight: 600 }
@@ -876,7 +907,8 @@
   .car-header { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 20px; display: flex; align-items: center; gap: 14px; flex-wrap: nowrap }
   .car-header-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0 }
   .car-header-info { flex: 1; min-width: 0 }
-  .car-header-name { font-size: 1.15rem; font-weight: 600; letter-spacing: -.02em }
+  .car-header-edit { flex-shrink: 0; padding-inline: 12px }
+  .car-header-name { font-size: 1.15rem; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere }
   /* FIX (mobile audit): removed `word-break: break-all`, which also broke inside
      regular words ("Die\nsel"). `overflow-wrap: anywhere` still wraps
      extremely long strings (VIN, URL) but respects word boundaries. */
@@ -895,9 +927,8 @@
   .doc-meta { font-size: .75rem; color: var(--text3); margin-top: 4px }
 
   /* ── Fuel stats / two-col ────────────────────── */
-  .fuel-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 14px; margin-bottom: 24px }
-  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 28px }
-  @media(max-width: 960px) { .two-col { grid-template-columns: 1fr } }
+  .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 28px }
+  @media(max-width: 960px) { .two-col { grid-template-columns: minmax(0, 1fr) } }
 
   /* ── Color swatches ─────────────────────────── */
   .color-swatch { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; transition: all .15s; display: inline-block }
@@ -923,10 +954,10 @@
   .date-triple input.dt-m { width: 34px }
   .date-triple input.dt-y { width: 50px }
   .date-triple .dt-sep { color: var(--text3); font-size: .9rem; padding: 0 1px; user-select: none }
-  
+
   .date-picker-btn { width: 32px; height: 100%; border: none; min-width: 32px; background: none; color: var(--text2); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: color .15s; margin-left: auto; border-left: 1px solid var(--border2) }
   .date-picker-btn:hover { color: var(--accent); background: var(--surface3) }
-  
+
   /* ── Fleet dashboard ────────────────────────────── */
   .fleet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 18px }
   @media (max-width: 600px) { .fleet-grid { grid-template-columns: 1fr } }
@@ -935,7 +966,15 @@
   .fleet-card-header { padding: 18px 20px 14px; display: flex; align-items: center; gap: 13px; border-bottom: 1px solid var(--border) }
   .fleet-card-dot { width: 13px; height: 13px; border-radius: 50%; flex-shrink: 0 }
   .fleet-card-title { flex: 1; min-width: 0 }
-  .fleet-card-name { font-size: 1rem; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .fleet-card-name { display: block; max-width: 100%; padding: 0; background: none; border: 0; color: var(--text); font: inherit; font-size: 1rem; font-weight: 600; letter-spacing: -.02em; text-align: left; overflow-wrap: anywhere; cursor: pointer }
+  .fleet-card-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+  .fleet-card[data-alert-level="danger"] { border-color: var(--red) }
+  .fleet-card[data-alert-level="warn"] { border-color: var(--amber) }
+  .fleet-doc-pill.ok { background: var(--surface2); color: var(--text2); border-color: var(--border) }
+  @media (max-width: 600px) {
+    .fleet-card-header { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px }
+    .fleet-card-km { grid-column: 2 }
+  }
   /* FIXED: was .72rem → .75rem */
   .fleet-card-sub { font-size: .75rem; color: var(--text2); font-family: var(--font-mono); margin-top: 3px }
   .fleet-card-km { font-size: .9rem; font-weight: 600; color: var(--text); font-family: var(--font-mono); flex-shrink: 0 }
@@ -943,9 +982,6 @@
   .fleet-doc-row { display: flex; gap: 8px; flex-wrap: wrap }
   /* FIXED: was .72rem → .75rem */
   .fleet-doc-pill { display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; font-size: .75rem; font-weight: 500; border: 1px solid }
-  .fleet-doc-pill.ok { background: var(--green-dim); color: var(--green); border-color: rgba(52,211,153,.2) }
-  .fleet-doc-pill.warn { background: var(--amber-dim); color: var(--amber); border-color: rgba(251,191,36,.2) }
-  .fleet-doc-pill.due { background: var(--red-dim); color: var(--red); border-color: rgba(248,113,113,.2) }
   .fleet-doc-pill.none { background: var(--surface2); color: var(--text3); border-color: var(--border) }
   .fleet-row { display: flex; justify-content: space-between; align-items: center; font-size: .85rem }
   .fleet-row-label { color: var(--text2) }
@@ -981,7 +1017,7 @@
   .csw-trigger.open { border-color:var(--accent); border-left-color:var(--csw-car-color, var(--accent)) }
   .csw-arrow { color:var(--text2); font-size:.72rem; margin-left:4px; transition:transform .15s; flex-shrink:0 }
   .csw-trigger.open .csw-arrow { transform:rotate(180deg) }
-  .csw-menu { position:absolute; top:calc(100% + 4px); left:0; min-width:250px; max-width:380px; background:var(--surface3); border:1px solid var(--border2); border-radius:var(--radius); z-index:201; box-shadow:0 10px 32px rgba(0,0,0,.55); max-height:380px; overflow-y:auto }
+  .csw-menu { position:absolute; top:calc(100% + 4px); left:0; min-width:250px; max-width:380px; background:var(--surface3); border:1px solid var(--border2); border-radius:var(--radius); z-index:201; box-shadow:0 10px 32px rgba(0,0,0,.55); max-height:min(380px, var(--csw-menu-space, 380px)); overflow-y:auto }
   /* FIXED: was .63rem → .68rem */
   .csw-menu-label { padding:8px 14px 4px; font-size:.68rem; font-weight:700; color:var(--text3); letter-spacing:.09em; text-transform:uppercase }
   .csw-menu-item { display:flex; align-items:center; gap:9px; padding:10px 14px; cursor:pointer; font-size:.875rem; color:var(--text); transition:background .1s }
@@ -989,7 +1025,8 @@
   .csw-menu-item.active { background:var(--accent-dim); color:var(--accent) }
   .csw-menu-item.csw-inactive { opacity:.55 }
   .csw-menu-sep { height:1px; background:var(--border); margin:4px 0 }
-  .csw-make { font-weight:500; flex:1; overflow:hidden; text-overflow:ellipsis }
+  .csw-make { font-weight:500; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis }
+  .csw-menu-item .csw-make { overflow-wrap:anywhere }
   /* FIXED: was .7rem → .75rem */
   .csw-plate { font-size:.75rem; color:var(--text2); font-family:var(--font-mono); flex-shrink:0 }
   @media(max-width:768px) { #car-switcher { padding:5px 16px } }
@@ -1016,7 +1053,7 @@
   .settings-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px 24px }
   .settings-card-title { font-size: .95rem; font-weight: 600; margin-bottom: 5px; letter-spacing: -.01em }
   .settings-card-desc { font-size: .82rem; color: var(--text2); margin-bottom: 16px; line-height: 1.6 }
-  .settings-card .btn { width: 100%; justify-content: center; margin-top: 6px }
+  .settings-card .btn { width: 100%; justify-content: center; margin-top: 6px; white-space: normal }
   .settings-info-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: .875rem; gap: 10px; flex-wrap: wrap }
   .settings-info-row:last-child { border-bottom: none }
   .settings-info-row span:first-child { color: var(--text2); flex-shrink: 0 }
@@ -1031,8 +1068,8 @@
 
   .edit-section-title { font-size: .95rem; font-weight: 600; flex: 1; letter-spacing: -.01em }
   .edit-section-summary { font-size: .75rem; color: var(--text3); font-family: var(--font-mono); max-width: 180px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0 }
-  .edit-section-chevron { color: var(--text3); transition: transform .22s; font-size: .75rem; flex-shrink: 0; margin-left: 4px }
-  .edit-section-chevron.open { transform: rotate(90deg); color: var(--accent) }
+  .edit-section-chevron { width: 7px; height: 7px; border: solid var(--text3); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .22s; flex-shrink: 0; margin-left: 4px }
+  .edit-section-chevron.open { transform: rotate(45deg); border-color: var(--accent) }
   .edit-section-body { border-top: 1px solid var(--border); padding: 22px 18px; display: none }
   .edit-section-body.open { display: block }
   /* Sticky save bar — lives INSIDE .content-inner as position:sticky, so it shares
@@ -1168,6 +1205,56 @@
     .edit-section-summary { display: none }
     .edit-section:has(.edit-section-body.open) { border-color: var(--border) }
   }
+
+  .fleet-list-header { display: grid; gap: 20px; margin-bottom: 12px }
+  .fleet-add-vehicle { justify-self: end; font-size: .82rem }
+  .fleet-list-header .section-title { margin: 0 }
+  @media (max-width: 768px) {
+    .fleet-list-header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px }
+    .fleet-list-header .section-title { grid-column: 1; grid-row: 1 }
+    .fleet-add-vehicle { grid-column: 2; grid-row: 1; padding-inline: 8px }
+    .fleet-card-footer .btn { min-height: 44px !important }
+  }
+  .mobile-nav { display: none }
+  @media (max-width: 768px) {
+    #search-overlay { position: relative; top: auto; flex-shrink: 0; padding-inline: max(16px, var(--sal)) max(16px, var(--sar)) }
+    #search-overlay-input { font-size: 1rem }
+    #main:not(.mobile-editing) #content-scroll { padding-bottom: 0 }
+    .mobile-nav {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); flex-shrink: 0;
+      padding: 4px var(--sar) calc(4px + var(--sab)) var(--sal);
+      border-top: 1px solid var(--border); background: var(--mobile-surface);
+    }
+    .mobile-editing .mobile-nav, #main:has(#search-overlay-input:focus) .mobile-nav { display: none }
+    .mobile-nav button {
+      display: grid; justify-items: center; align-content: center; gap: 2px;
+      min-height: 58px; padding: 2px 0; border: 0; background: none; color: var(--text2);
+      font: 600 clamp(.625rem, 2.8vw, .75rem)/1.2 var(--font); cursor: pointer;
+    }
+    .mobile-nav button[aria-current], .mobile-nav button.section-active, .mobile-sheet [aria-current] { color: var(--accent) }
+    .mobile-nav button[aria-current] svg { background: var(--accent-dim); border-radius: 8px }
+    .mobile-nav svg { width: 32px; height: 32px; padding: 5px }
+    .mobile-nav .mobile-add svg { background: var(--accent); color: #080b16; border-radius: 8px }
+    #toast { bottom: calc(78px + var(--sab)) }
+  }
+  :root { --mobile-surface: #0f1018 }
+  html.theme-bright { --mobile-surface: #fff }
+  html.theme-bright .mobile-nav .mobile-add svg { color: #fff }
+  .mobile-sheet {
+    position: fixed; inset: auto 0 0; margin: 0 auto; width: 100%; max-width: 520px;
+    max-height: calc(100dvh - var(--sat)); overflow: auto;
+    border: 1px solid var(--border); border-radius: 20px 20px 0 0;
+    background: var(--mobile-surface); color: var(--text);
+    padding: 12px max(16px, var(--sar)) calc(16px + var(--sab)) max(16px, var(--sal));
+  }
+  .mobile-sheet::backdrop { background: rgba(0,0,0,.62) }
+  .mobile-sheet header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px }
+  .mobile-sheet h2 { font-size: 1.25rem }
+  .mobile-sheet p { color: var(--text2); margin: 0 0 12px }
+  .mobile-sheet-actions { display: grid; gap: 8px }
+  .mobile-sheet-actions .btn { width: 100%; justify-content: space-between; text-align: left; white-space: normal }
+  .mobile-sheet-actions .btn::after { content: '›'; color: var(--text2); font-size: 1.25em }
+  .mobile-sheet-close { width: 44px; justify-content: center; padding: 0 }
 </style>
 </head>
 <body>
@@ -1199,11 +1286,9 @@
     <input type="file" id="import-csv-file" accept=".csv" style="display:none" data-onchange="handleCsvFile">
   </aside>
 
-  <div id="sidebar-overlay" data-action="toggleSidebar"></div>
 
   <main id="main">
     <div id="topbar">
-      <button id="menu-toggle" data-action="toggleSidebar" aria-label="Menu">☰</button>
       <div class="topbar-title" id="page-title">Přehled</div>
 
       <!-- Desktop search — flex child, shrinks with window -->
@@ -1243,12 +1328,47 @@
     <div id="car-switcher" style="display:none"></div>
     <div id="csw-backdrop" data-action="closeCswMenu"></div>
     <div id="content-scroll"><div id="content" class="content-inner"></div></div>
+    <nav class="mobile-nav" aria-label="Mobilní navigace" data-aria-cs="Mobilní navigace" data-aria-en="Mobile navigation">
+      <button type="button" data-action="showPage" data-page="fleet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-4l2-3 2-4h10l2 4 2 3v4h-2M5 17h14M5 17v2m14-2v2M5 12h14M7 15h1m8 0h1"/></svg><span data-cs="Vozy" data-en="Cars">Vozy</span></button>
+      <button type="button" data-action="showPage" data-page="diary"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></svg><span data-cs="Deník" data-en="Diary">Deník</span></button>
+      <button type="button" class="mobile-add" data-action="openMobileSheet" data-id="mobile-add-sheet" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span data-cs="Přidat" data-en="Add">Přidat</span></button>
+      <button type="button" data-action="showPage" data-page="reminders"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 6-3 7-3 9h18c0-2-3-3-3-9m-8 12a2 2 0 0 0 4 0"/></svg><span data-cs="Připomínky" data-en="Reminders">Připomínky</span></button>
+      <button type="button" data-action="openMobileSheet" data-id="mobile-more-sheet" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span data-cs="Více" data-en="More">Více</span></button>
+    </nav>
   </main>
 </div>
 
+<dialog class="mobile-sheet" id="mobile-add-sheet" aria-labelledby="mobile-add-sheet-title">
+  <header>
+    <h2 id="mobile-add-sheet-title"><span data-cs="Přidat" data-en="Add">Přidat</span></h2>
+    <form method="dialog"><button class="btn btn-ghost mobile-sheet-close" aria-label="Zavřít" data-aria-cs="Zavřít" data-aria-en="Close">✕</button></form>
+  </header>
+  <p id="mobile-add-car-hint"><span data-cs="Vozidlo vyberete ve formuláři." data-en="Select a vehicle in the form.">Vozidlo vyberete ve formuláři.</span></p>
+  <div class="mobile-sheet-actions">
+    <button type="button" class="btn btn-ghost" data-action="mobileAddEntry" data-id="fuel"><span data-cs="Tankování" data-en="Fuel entry">Tankování</span></button>
+    <button type="button" class="btn btn-ghost" data-action="mobileAddEntry" data-id="record"><span data-cs="Servisní záznam" data-en="Service record">Servisní záznam</span></button>
+  </div>
+</dialog>
+
+<dialog class="mobile-sheet" id="mobile-more-sheet" aria-labelledby="mobile-more-sheet-title">
+  <header>
+    <h2 id="mobile-more-sheet-title"><span data-cs="Více" data-en="More">Více</span></h2>
+    <form method="dialog"><button class="btn btn-ghost mobile-sheet-close" aria-label="Zavřít" data-aria-cs="Zavřít" data-aria-en="Close">✕</button></form>
+  </header>
+  <div class="mobile-sheet-actions">
+    <button type="button" class="btn btn-ghost" data-action="mobileNavigate" data-page="dashboard"><span data-cs="Detail vozu" data-en="Vehicle">Detail vozu</span></button>
+    <button type="button" class="btn btn-ghost" data-action="mobileNavigate" data-page="fuel"><span data-cs="Tankování" data-en="Fuel log">Tankování</span></button>
+    <button type="button" class="btn btn-ghost" data-action="mobileNavigate" data-page="records"><span data-cs="Záznamy" data-en="Records">Záznamy</span></button>
+    <button type="button" class="btn btn-ghost" data-action="mobileNavigate" data-page="service"><span data-cs="Plánovaný servis" data-en="Planned service">Plánovaný servis</span></button>
+    <button type="button" class="btn btn-ghost" data-action="mobileNavigate" data-page="analytics"><span data-cs="Analytika" data-en="Analytics">Analytika</span></button>
+    <button type="button" class="btn btn-ghost" data-action="mobileNavigate" data-page="data-management"><span data-cs="Správa dat" data-en="Data management">Správa dat</span></button>
+    <button type="button" class="btn btn-ghost" data-action="mobileNavigate" data-page="settings"><span data-cs="Nastavení" data-en="Settings">Nastavení</span></button>
+  </div>
+</dialog>
+
 <!-- RECORD MODAL -->
-<div class="modal-overlay" id="record-modal">
-  <div class="modal">
+<div class="modal-overlay" id="record-modal" inert>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="record-modal-title">
     <div class="modal-head">
       <h2 id="record-modal-title">Nový záznam</h2>
       <button class="modal-close" data-action="closeModal" data-id="record-modal">✕</button>
@@ -1264,7 +1384,7 @@
         <div class="form-group"><label class="form-label required">Jednotková cena (Kč)</label><input type="number" class="form-input" id="r-price" step="0.01" min="0" placeholder="0"></div>
         <div class="form-group full"><label class="form-label">Poznámka</label><textarea class="form-textarea" id="r-note" rows="2" maxlength="2000"></textarea></div>
       </div>
-      <div id="record-errors" style="margin-top:8px;"></div>
+      <div id="record-errors" class="form-errors" role="status"></div>
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost" data-action="closeModal" data-id="record-modal">Zrušit</button>
@@ -1274,8 +1394,8 @@
 </div>
 
 <!-- FUEL MODAL -->
-<div class="modal-overlay" id="fuel-modal">
-  <div class="modal">
+<div class="modal-overlay" id="fuel-modal" inert>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fuel-modal-title">
     <div class="modal-head">
       <h2 id="fuel-modal-title">Tankování</h2>
       <button class="modal-close" data-action="closeModal" data-id="fuel-modal">✕</button>
@@ -1286,7 +1406,7 @@
         <div class="form-group"><label class="form-label required">Tachometr (km)</label><input type="number" class="form-input" id="f-odo" placeholder="250000"></div>
         <div class="form-group"><label class="form-label">Vozidlo</label><select class="form-select" id="f-car"></select></div>
         <div class="form-group"><label class="form-label required">Typ paliva</label><select class="form-select" id="f-fueltype"></select></div>
-        <div class="form-group"><label class="form-label required">Litry (l)</label><input type="number" class="form-input" id="f-liters" step="0.01" min="0" placeholder="40.00"></div>
+        <div class="form-group"><label class="form-label required" for="f-liters" id="f-amount-label">Litry (l)</label><input type="number" class="form-input" id="f-liters" step="0.01" min="0" placeholder="40.00"></div>
         <div class="form-group"><label class="form-label required">Celková cena (Kč)</label><input type="number" class="form-input" id="f-cost" step="0.01" min="0" placeholder="1600"></div>
         <div class="form-group full" style="margin-top:4px;">
           <div class="toggle-wrap" title="Označte, pokud byla nádrž natankována do plna (důležité pro výpočet spotřeby)" data-title-cs="Označte, pokud byla nádrž natankována do plna (důležité pro výpočet spotřeby)" data-title-en="Check if tank was filled to capacity (required for consumption calculation)">
@@ -1297,7 +1417,7 @@
         <div class="form-group full"><label class="form-label">Poznámka</label><input type="text" class="form-input" id="f-note" maxlength="500" placeholder="Čepská pumpa..."></div>
       </div>
       <div id="fuel-calc" style="margin-top:12px;padding:10px;background:var(--surface2);border-radius:var(--radius);font-size:.8rem;color:var(--text2);display:none;"></div>
-      <div id="fuel-errors" style="margin-top:8px;"></div>
+      <div id="fuel-errors" class="form-errors" role="status"></div>
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost" data-action="closeModal" data-id="fuel-modal">Zrušit</button>
@@ -1308,10 +1428,10 @@
 
 
 <!-- REMINDER MODAL -->
-<div class="modal-overlay" id="reminder-modal">
-  <div class="modal">
+<div class="modal-overlay" id="reminder-modal" inert>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="reminder-modal-title">
     <div class="modal-head">
-      <h2>Připomínka</h2>
+      <h2 id="reminder-modal-title">Připomínka</h2>
       <button class="modal-close" data-action="closeModal" data-id="reminder-modal">✕</button>
     </div>
     <div class="modal-body">
@@ -1359,8 +1479,8 @@
 </div>
 
 <!-- JOB / SERVICE MODAL -->
-<div class="modal-overlay" id="job-modal">
-  <div class="modal">
+<div class="modal-overlay" id="job-modal" inert>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="job-modal-title">
     <div class="modal-head">
       <h2 id="job-modal-title" data-cs="Naplánovat servis" data-en="Schedule service">Naplánovat servis</h2>
       <button class="modal-close" data-action="closeModal" data-id="job-modal">✕</button>
@@ -1398,8 +1518,8 @@
 </div>
 
 <!-- CSV IMPORT MODAL -->
-<div class="modal-overlay" id="csv-modal">
-  <div class="modal wide">
+<div class="modal-overlay" id="csv-modal" inert>
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="csv-modal-title">
     <div class="modal-head">
       <h2 id="csv-modal-title">Import CSV</h2>
       <button class="modal-close" data-action="closeModal" data-id="csv-modal">✕</button>

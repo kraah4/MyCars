@@ -734,79 +734,117 @@ function carDotHtml(color, cssClass){
 function getCar(id){return state.cars.find(c=>c.id===id)}
 function getCarRecords(carId){return state.records.filter(r=>r.carId===carId)}
 function getCarFuels(carId){return state.fuels.filter(f=>f.carId===carId)}
-// Shared helper — full-tank consumption method (used both in fuel log and analytics).
-// Segments shorter than MIN_SEGMENT_KM or with a value > MAX_CONSUMPTION are skipped
-// as bad data (duplicate entry, wrong odometer, etc.).
-const _MIN_SEG_KM = 5;       // minimum segment length in km
-const _MAX_CONS   = 40;      // sanity cap l/100km — above this it is almost certainly a data-entry error
-function calcConsumptions(carId){
-  const allFuels=getCarFuels(carId);
-  // Only full tanks with a valid odometer > 0
-  const fullFuels=[...allFuels].filter(f=>f.fullTank&&f.odo>0).sort((a,b)=>a.odo-b.odo);
+const FUEL_UNITS=['l','kWh'];
+function fuelUnit(fuel){return fuel.fuelTypeId==='elec'?'kWh':'l'}
+function fuelQuantities(fuels){
+  const totals=new Map();
+  for(const fuel of fuels){
+    const unit=fuelUnit(fuel);
+    if(!totals.has(unit)) totals.set(unit,{quantity:0,pricedQuantity:0,cost:0});
+    const result=totals.get(unit);
+    if(fuel.liters>0){
+      result.quantity+=fuel.liters;
+      if(fuel.cost!=null){
+        result.pricedQuantity+=fuel.liters;
+        result.cost+=fuel.cost;
+      }
+    }
+  }
+  return FUEL_UNITS.filter(unit=>totals.has(unit)).map(unit=>{
+    const {quantity,pricedQuantity,cost}=totals.get(unit);
+    return {unit,quantity,price:pricedQuantity>0?cost/pricedQuantity:null};
+  });
+}
+function formatFuelQuantities(quantities){
+  return quantities.filter(fuel=>fuel.quantity>0)
+    .map(({unit,quantity})=>fmtNum(quantity,1)+' '+unit).join(' · ')||'—';
+}
+function formatFuelPrices(quantities){
+  return quantities.filter(fuel=>fuel.price!==null)
+    .map(({unit,price})=>fmtNum(price,2)+' Kč/'+unit).join(' · ')||'—';
+}
+function calcConsumptions(carId,unit='l'){
+  const fills=getCarFuels(carId).filter(f=>fuelUnit(f)===unit&&f.odo>0&&f.liters>0)
+    .sort((a,b)=>a.odo-b.odo||(a.date||'').localeCompare(b.date||''));
   const result=[];
-  for(let i=1;i<fullFuels.length;i++){
-    const kmDiff=fullFuels[i].odo-fullFuels[i-1].odo;
-    if(kmDiff<_MIN_SEG_KM) continue; // segment too short → skip
-    const liters=allFuels.filter(f=>f.odo>fullFuels[i-1].odo&&f.odo<=fullFuels[i].odo)
-                         .reduce((s,f)=>s+(f.liters||0),0);
-    if(liters<=0) continue;
-    const val=liters/kmDiff*100;
-    if(val>_MAX_CONS) continue; // implausibly high value → data error, skip
-    result.push({odo:fullFuels[i].odo,val,liters,kmDiff});
+  let previousFull=null;
+  let quantity=0;
+  for(const fill of fills){
+    quantity+=fill.liters;
+    if(!fill.fullTank) continue;
+    if(previousFull){
+      const kmDiff=fill.odo-previousFull.odo;
+      const val=quantity/kmDiff*100;
+      if(kmDiff>=5&&(unit==='kWh'||val<=40)){
+        result.push({id:fill.id,odo:fill.odo,startDate:previousFull.date,date:fill.date,val,liters:quantity,kmDiff});
+      }
+    }
+    previousFull=fill;
+    quantity=0;
   }
   return result;
 }
 function weightedConsumption(segments){
-  let liters=0;
+  let quantity=0;
   let km=0;
   for(const segment of segments){
-    liters+=segment.liters;
+    quantity+=segment.liters;
     km+=segment.kmDiff;
   }
-  return km>0?liters/km*100:0;
+  return km>0?quantity/km*100:0;
 }
-function avgConsumptionVal(carId){
-  return weightedConsumption(calcConsumptions(carId));
+function formatConsumption(segmentsByUnit){
+  return FUEL_UNITS.map(unit=>{
+    const value=weightedConsumption(segmentsByUnit.get(unit)||[]);
+    return value>0?fmtNum(value,1)+' '+unit+'/100 km':'';
+  }).filter(Boolean).join(' · ')||'—';
 }
+function consumptionByUnit(cars){
+  return new Map(FUEL_UNITS.map(unit=>[unit,cars.flatMap(car=>calcConsumptions(car.id,unit))]));
+}
+function recordCost(record){return (record.qty??1)*(record.price??0)}
+function isPurchase(record){return normalizeCat(record.cat)==='Nákup vozidla'}
 function getMaxOdo(carId){
-  const recs=getCarRecords(carId); const fuels=getCarFuels(carId);
-  const all=[...(getCar(carId)?[getCar(carId).startOdo||0]:[]),...recs.map(r=>r.odo||0),...fuels.map(f=>f.odo||0)];
-  return all.length?Math.max(...all):0;
+  const car=getCar(carId);
+  let max=car?.startOdo||0;
+  for(const entry of [...getCarRecords(carId),...getCarFuels(carId)]) max=Math.max(max,entry.odo||0);
+  return max;
 }
-function getTotalCost(carId){return getCarRecords(carId).reduce((s,r)=>s+(r.qty||1)*(r.price||0),0)}
+function getTotalCost(carId){return getCarRecords(carId).reduce((s,r)=>s+recordCost(r),0)}
 function getTotalFuelCost(carId){return getCarFuels(carId).reduce((s,f)=>s+(f.cost||0),0)}
-function getTotalLiters(carId){return getCarFuels(carId).reduce((s,f)=>s+(f.liters||0),0)}
-function getServiceCost(carId){return getCarRecords(carId).filter(r=>r.cat!=='Nákup vozidla').reduce((s,r)=>s+(r.qty||1)*(r.price||0),0)}
-function getPurchaseCost(carId){return getCarRecords(carId).filter(r=>r.cat==='Nákup vozidla').reduce((s,r)=>s+(r.qty||1)*(r.price||0),0)}
+function getServiceCost(carId){return getCarRecords(carId).filter(r=>!isPurchase(r)).reduce((s,r)=>s+recordCost(r),0)}
+function getPurchaseCost(carId){return getCarRecords(carId).filter(isPurchase).reduce((s,r)=>s+recordCost(r),0)}
 function getKmDriven(carId){const car=getCar(carId);return car?getMaxOdo(carId)-(car.startOdo||0):0}
-function getKmThisYear(carId){
-  const car=getCar(carId);if(!car) return 0;
-  const year=new Date().getFullYear().toString();
-  const allWithOdo=[
-    ...getCarRecords(carId).filter(r=>r.date&&(r.odo||0)>0).map(r=>({date:r.date,odo:r.odo})),
-    ...getCarFuels(carId).filter(f=>f.date&&(f.odo||0)>0).map(f=>({date:f.date,odo:f.odo})),
-  ];
-  const inYear=allWithOdo.filter(x=>x.date.startsWith(year)).map(x=>x.odo);
-  if(!inYear.length) return 0;
-  const maxInYear=Math.max(...inYear);
-  const before=allWithOdo.filter(x=>x.date<year+'-01-01').map(x=>x.odo);
-  const startOdo=before.length?Math.max(...before):(car.startOdo||0);
-  return Math.max(0,maxInYear-startOdo);
+function localIsoDate(date){
+  return new Date(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())).toISOString().slice(0,10);
+}
+function getKmInPeriod(carId,start,end){
+  const car=getCar(carId);
+  if(!car) return null;
+  let baseline=car.startOdo||0;
+  let latest=null;
+  for(const entry of [...getCarRecords(carId),...getCarFuels(carId)]){
+    if(!entry.date||!(entry.odo>0)) continue;
+    if(entry.date<start) baseline=Math.max(baseline,entry.odo);
+    else if(entry.date<=end) latest=Math.max(latest??0,entry.odo);
+  }
+  return latest===null?null:Math.max(0,latest-baseline);
+}
+function getKmThisYear(carId,today=new Date()){
+  return getKmInPeriod(carId,today.getFullYear()+'-01-01',localIsoDate(today))??0;
+}
+function getKmLast12Months(carId,today=new Date()){
+  const year=today.getFullYear()-1;
+  const month=today.getMonth();
+  const day=Math.min(today.getDate(),new Date(year,month+1,0).getDate());
+  return getKmInPeriod(carId,localIsoDate(new Date(year,month,day)),localIsoDate(today));
 }
 function getCostPerKm(carId){
   const km=getKmDriven(carId);
-  if(km<=0) return 0;
-  return (getServiceCost(carId)+getTotalFuelCost(carId))/km;
+  return km>0?(getServiceCost(carId)+getTotalFuelCost(carId))/km:null;
 }
-function getFuelCostPerKm(carId){
-  const km=getKmDriven(carId);
-  if(km<=0) return 0;
-  return getTotalFuelCost(carId)/km;
-}
-function getAvgPricePerLiter(carId){
-  const liters=getTotalLiters(carId);
-  if(liters<=0) return 0;
-  return getTotalFuelCost(carId)/liters;
+function countRecordedMonths(records,fuels){
+  return new Set([...records,...fuels].filter(entry=>entry.date).map(entry=>entry.date.slice(0,7))).size;
 }
 
 function getCatDisplay(cat){
@@ -1018,7 +1056,7 @@ function _vRecord(r){
   r.date  = _vDate(r.date);
   r.odo   = _vInt(r.odo, 0, 99999999);
   r.desc  = _vStr(r.desc, MAX_STR_LEN) || '';
-  r.cat   = _vStr(r.cat, 100) || '';   // free text (escaped via esc() in the renderer)
+  r.cat   = normalizeCat(_vStr(r.cat, 100) || '');   // free text (escaped via esc() in the renderer)
   r.qty   = _vNum(r.qty);
   r.price = _vNum(r.price);
   r.note  = _vStr(r.note, MAX_STR_LEN) || '';
@@ -1031,6 +1069,7 @@ function _vFuel(f){
   f.liters     = _vNum(f.liters);
   f.cost       = _vNum(f.cost);
   f.fuelTypeId = _vStr(f.fuelTypeId, 32);
+  if(['electric','electricity'].includes(f.fuelTypeId)) f.fuelTypeId='elec';
   f.fullTank   = _vBool(f.fullTank) ?? false;
   f.note       = _vStr(f.note, MAX_STR_LEN) || '';
   return f;
@@ -1118,23 +1157,25 @@ function loadData(){
 // Content signature (cars/records/fuels/reminders/jobs) — used by saveData()
 // to distinguish real user-data changes from settings/language toggles.
 let _prevContentSig=null;
-function _contentSig(){
-  try{return JSON.stringify({c:state.cars,r:state.records,f:state.fuels,rm:state.reminders,j:state.jobs});}
+function _contentSig(data=state){
+  try{return JSON.stringify({c:data.cars,r:data.records,f:data.fuels,rm:data.reminders,j:data.jobs});}
   catch{return '';}
 }
-function saveData(){
+function saveData(changes={}, {sync=true,timestamp}={}){
   try{
-    // Detect a real change of user records — the timestamp only updates when
-    // content differs from the last loaded/saved version (not on mere theme,
-    // language or notification-toggle changes).
-    const sig=_contentSig();
-    if(_prevContentSig!==null && sig!==_prevContentSig){
-      state.dataUpdatedAt=new Date().toISOString();
-    }
+    const next={...state,...changes};
+    const savedAt=new Date().toISOString();
+    const sig=_contentSig(next);
+    const dataUpdatedAt=timestamp??(
+      sig!==_prevContentSig
+        ?new Date(Math.max(Date.parse(savedAt),(Date.parse(state.dataUpdatedAt)||0)+1)).toISOString()
+        :next.dataUpdatedAt
+    );
+    const {cars,records,fuels,reminders,jobs,settings,lang}=next;
+    localStorage.setItem('mycars_v3',JSON.stringify({cars,records,fuels,reminders,jobs,settings,lang,savedAt,dataUpdatedAt}));
+    Object.assign(state,changes,{dataUpdatedAt});
     _prevContentSig=sig;
-    localStorage.setItem('mycars_v3',JSON.stringify({cars:state.cars,records:state.records,reminders:state.reminders,fuels:state.fuels,jobs:state.jobs,settings:state.settings,lang:state.lang,savedAt:new Date().toISOString(),dataUpdatedAt:state.dataUpdatedAt||null}));
-    // Async write to synced folder (fire-and-forget)
-    if(_sync.enabled) _sync.writeFile();
+    if(sync&&_sync.enabled) Promise.resolve().then(()=>_sync.writeFile()).catch(error=>console.warn('[Sync] write failed:',error));
     return true;
   }catch(e){
     // QuotaExceededError or another storage error — must not crash the app.
@@ -1171,20 +1212,21 @@ function applyTheme(){
 }
 
 function setTheme(t){
-  state.settings.theme=t;
-  saveData();
+  if(!saveData({settings:{...state.settings,theme:t}})) return;
   applyTheme();
   renderPage(); // refresh toggle UI in settings
 }
 
-function setLang(l){
-  state.lang=l;
-  saveData();
+function setLang(l,persist=true){
+  if(persist&&!saveData({lang:l})) return;
   document.getElementById('sidebar-subtitle').textContent=l==='cs'?'Evidence vozidel':'Vehicle tracker';
   document.title=l==='cs'?'MyCars — Evidence vozidel':'MyCars — Vehicle tracker';
   document.querySelectorAll('[data-cs]').forEach(el=>{
     const val=el.getAttribute('data-'+l);
     if(val) el.textContent=val;
+  });
+  document.querySelectorAll('[data-aria-cs]').forEach(el=>{
+    el.setAttribute('aria-label',el.getAttribute('data-aria-'+l));
   });
   document.querySelectorAll('[data-title-cs]').forEach(el=>{
     const val=el.getAttribute('data-title-'+l);
@@ -1236,7 +1278,7 @@ function renderCarsList(){
       <span class="car-name">${esc(car.make||'')} ${esc(car.model||car.name||'')}
         <small>${car.plate?esc(car.plate)+' · ':''} ${fmtNum(getMaxOdo(car.id))} km</small>
       </span>
-      <button class="row-btn" data-action="openCarEdit" data-id="${sid}" data-stop-propagation="1" title="${state.lang==='cs'?'Upravit vozidlo':'Edit vehicle'}"><span class="edit-icon">✏</span></button>
+      <button type="button" class="btn btn-ghost compact-action" data-action="openCarEdit" data-id="${sid}" data-stop-propagation="1" aria-label="${state.lang==='cs'?'Upravit vozidlo':'Edit vehicle'}">${state.lang==='cs'?'Upravit':'Edit'}</button>
     </div>`;
   }).join('')||`<div style="padding:8px 10px;color:var(--text3);font-size:.78rem;">${esc(t('no_car'))}</div>`;
 }
@@ -1246,22 +1288,8 @@ function selectCar(id){
   state.analyticsCarId=id; // default analytics scope to the picked car
   state.page=1;state.fuelPage=1;
   state.filterCat='';state.search='';state.fuelSearch='';
-  closeSidebarOnMobile();
   if(state.currentPage==='fleet') showPage('dashboard');
   else renderAll();
-}
-
-function toggleSidebar(){
-  const sb=document.getElementById('sidebar');
-  const ov=document.getElementById('sidebar-overlay');
-  const isOpen=sb.classList.toggle('open');
-  ov.classList.toggle('active', isOpen);
-}
-function closeSidebarOnMobile(){
-  if(window.innerWidth<=768){
-    document.getElementById('sidebar').classList.remove('open');
-    document.getElementById('sidebar-overlay').classList.remove('active');
-  }
 }
 
 // ─── MOBILE SEARCH OVERLAY ───────────────────────────────────
@@ -1415,6 +1443,10 @@ function renderCarSwitcher(){
     +`</div>`;
 }
 
+function fitCswMenu(menu){
+  menu.style.setProperty('--csw-menu-space', Math.max(0, window.innerHeight-menu.getBoundingClientRect().top-8)+'px');
+}
+
 function toggleCswMenu(){
   const menu=document.getElementById('csw-menu');
   const trigger=document.getElementById('csw-trigger');
@@ -1422,6 +1454,7 @@ function toggleCswMenu(){
   if(!menu||!trigger) return;
   const isOpen=menu.style.display==='none';
   menu.style.display=isOpen?'block':'none';
+  if(isOpen) fitCswMenu(menu);
   trigger.classList.toggle('open',isOpen);
   trigger.setAttribute('aria-expanded',String(isOpen));
   if(bd) bd.classList.toggle('open',isOpen);
@@ -1462,6 +1495,7 @@ function selectDiaryCar(val){
 function setAnalyticsTab(tab){
   state.analyticsTab=tab;
   renderPage();
+  document.querySelector(".analytics-tab.active")?.focus({preventScroll:true});
 }
 
 function switchCar(id){
@@ -1479,7 +1513,42 @@ function handleGlobalSearch(val){
   else renderFleet();
 }
 
+function mobileEntryCarId(){
+  return ['dashboard','records','fuel'].includes(state.currentPage)&&getCar(state.currentCarId)
+    ?state.currentCarId:'';
+}
+
+function openMobileSheet(id){
+  if(window.innerWidth>768) return;
+  if(id==='mobile-add-sheet'){
+    if(!state.cars.length){openCarEdit();return;}
+    document.getElementById('mobile-add-car-hint').hidden=!!mobileEntryCarId();
+  }
+  document.getElementById(id).showModal();
+}
+
+function mobileAddEntry(type){
+  document.getElementById('mobile-add-sheet').close();
+  const carId=mobileEntryCarId();
+  if(type==='fuel') openFuelModal(null,carId);
+  else openRecordModal(null,carId);
+}
+
+window.addEventListener('resize',()=>{
+  const menu=document.getElementById('csw-menu');
+  if(menu&&menu.style.display==='block') fitCswMenu(menu);
+  if(window.innerWidth<=768) return;
+  document.querySelectorAll('.mobile-sheet[open]').forEach(sheet=>sheet.close());
+});
+
 function showPage(page){
+  if(state.currentPage!==page&&page!=='fleet'&&document.getElementById('search-overlay').classList.contains('open')){
+    document.getElementById('search-overlay').classList.remove('open');
+    document.getElementById('search-toggle').classList.remove('active');
+    document.getElementById('search-overlay-input').value='';
+    document.getElementById('topbar-search').value='';
+    state.carSearch='';
+  }
   state.currentPage=page;
   document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
   document.getElementById('nav-'+page)?.classList.add('active');
@@ -1490,11 +1559,11 @@ function showPage(page){
   const recBtn=document.getElementById('add-record-btn');
   const searchWrap=document.querySelector('.topbar-search-wrap');
   
-  if(fuelBtn) fuelBtn.style.display=(onSettings||onFleet||onEdit)?'none':'';
-  if(recBtn) recBtn.style.display=(onSettings||onFleet||onEdit)?'none':'';
-  if(searchWrap) searchWrap.style.visibility=(onSettings||onEdit)?'hidden':'visible';
+  const history=page==='fuel'||page==='records';
+  if(fuelBtn) fuelBtn.style.display=(onSettings||onFleet||onEdit||history)?'none':'';
+  if(recBtn) recBtn.style.display=(onSettings||onFleet||onEdit||history)?'none':'';
+  if(searchWrap) searchWrap.style.visibility=(onSettings||onEdit||history||page==='diary')?'hidden':'visible';
 
-  closeSidebarOnMobile();
   renderCarSwitcher();
   renderPage();
 }
@@ -1503,6 +1572,17 @@ function renderPage(){
   const car=getCar(state.currentCarId);
   const cs=state.lang==='cs';
   const page=state.currentPage;
+  const editing=page==='vehicle-edit'||page==='vehicle-wizard';
+  document.getElementById('main').classList.toggle('mobile-editing',editing);
+  document.getElementById('search-toggle').hidden=editing||['settings','data-management','fuel','records','diary'].includes(page);
+  const mobileSection=page==='dashboard'?'fleet':page;
+  const mainTab=['fleet','diary','reminders'].includes(mobileSection);
+  document.querySelectorAll('.mobile-nav [data-page], .mobile-sheet [data-page]').forEach(button=>{
+    const active=button.closest('.mobile-nav')?button.dataset.page===mobileSection:button.dataset.page===page;
+    if(active) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  });
+  document.querySelector('.mobile-nav [data-id="mobile-more-sheet"]')?.classList.toggle('section-active',!mainTab);
   const pageNames={
     fleet:cs?'Přehled vozů':'Fleet',
     dashboard:t('dashboard'),records:t('records'),fuel:t('fuel'),
@@ -1710,7 +1790,7 @@ function renderCarEditPage(){
       <div class="edit-section-head" data-action="toggleEditSection" data-id="${sec.id}">
         <span class="edit-section-title">${sec.title}</span>
         ${!isOpen&&summary?`<span class="edit-section-summary">${summary}</span>`:''}
-        <span class="edit-section-chevron${isOpen?' open':''}">▶</span>
+        <span class="edit-section-chevron${isOpen?' open':''}" aria-hidden="true"></span>
       </div>
       <div class="edit-section-body${isOpen?' open':''}">
         ${sec.form}
@@ -1779,7 +1859,7 @@ function renderVehicleWizard(){
         const n=i+1;
         const cls=n<step?'done':n===step?'active':'pending';
         return (i>0?`<div class="wizard-line${n<=step?' done':''}"></div>`:'')
-          +`<div class="wizard-dot ${cls}">${n<step?'✓':n}</div>`;
+          +`<div class="wizard-dot ${cls}">${n}</div>`;
       }).join('')}
     </div>
     <div style="display:flex;justify-content:space-between;margin-top:6px">
@@ -1950,6 +2030,32 @@ function _loadWizardDraft(){
 }
 
 // ─── FLEET DASHBOARD ─────────────────────────────────────────
+const sectionOpenState=new Map();
+
+function renderCollapsibleSection(id,title,count,content,initiallyOpen){
+  const open=sectionOpenState.get(id)??initiallyOpen;
+  return `<details class="section-disclosure" id="${id}" ${open?'open':''}>
+    <summary class="section-title">${esc(title)} <span class="history-count">(${count})</span></summary>
+    ${content}
+  </details>`;
+}
+
+document.addEventListener('toggle',event=>{
+  const section=event.target;
+  if(section.isConnected&&section.matches('details.section-disclosure')){
+    sectionOpenState.set(section.id,section.open);
+  }
+},true);
+
+function renderSectionHeader(title,action,label,disabledReason=''){
+  return `<header class="section-action-header">
+    <h2 class="section-title">${esc(title)}</h2>
+    <button type="button" class="btn btn-primary" data-action="${action}"
+      ${disabledReason?`disabled aria-describedby="section-action-note"`:''}>${esc(label)}</button>
+    ${disabledReason?`<p id="section-action-note">${esc(disabledReason)}</p>`:''}
+  </header>`;
+}
+
 function renderFleet(){
   const el=document.getElementById('content');
   const cs=state.lang==='cs';
@@ -1988,17 +2094,11 @@ function renderFleet(){
 
   const today=new Date();today.setHours(0,0,0,0);
 
-  function docStatus(date,warnDays){
-    if(!date) return 'none';
-    const diff=Math.round((new Date(date+'T12:00:00')-today)/86400000);
-    return diff<0?'due':diff<(warnDays||30)?'warn':'ok';
-  }
   function docLabel(name,date,warnDays,tooltip){
-    if(!date) return `<span class="fleet-doc-pill none" title="${tooltip||''}">${name}</span>`;
-    const sc=docStatus(date,warnDays);
-    const diff=Math.round((new Date(date+'T12:00:00')-today)/86400000);
-    const detail=diff<0?`−${Math.abs(diff)}d`:`+${diff}d`;
-    return `<span class="fleet-doc-pill ${sc}" title="${tooltip||''} ${state.lang==='cs'?'(vyprší za':'(expires in'} ${diff} ${t('days')})">${name} <span style="opacity:.8">${detail}</span></span>`;
+    if(!date) return '';
+    const days=vehicleDateDaysLeft(date,today);
+    if(!Number.isFinite(days)||days<(warnDays||30)) return '';
+    return `<span class="fleet-doc-pill ok" title="${esc(tooltip)}">${esc(name)} <span>${days} ${cs?'dní':'days'}</span></span>`;
   }
 
   const cardsMap={};
@@ -2008,160 +2108,85 @@ function renderFleet(){
     const isArchived=isCarArchived(car);
     const maxOdo=getMaxOdo(car.id);
     const fuels=getCarFuels(car.id);
-    const lastFuel=fuels.length?[...fuels].sort((a,b)=>b.date.localeCompare(a.date))[0]:null;
-    const avgC=avgConsumptionVal(car.id);
+    const lastFuel=fuels.filter(f=>f.date).sort((a,b)=>b.date.localeCompare(a.date)||b.odo-a.odo)[0];
+    const avgConsumption=formatConsumption(consumptionByUnit([car]));
+    const attention=vehicleAttention(car);
+    const alertLevel=attention[0]?.level||'';
 
-    // Oil km remaining
-    let oilHtml='';
-    if(isActive&&car.oilInterval&&car.oilLastKm){
-      const left=(car.oilLastKm+car.oilInterval)-maxOdo;
-      const sc=left<=0?'due':left<=(car.oilWarn||1000)?'warn':'ok';
-      const label=left<=0
-        ?`${cs?'Prošlé o':'Overdue by'} ${fmtNum(Math.abs(left))} km`
-        :`${fmtNum(left)} km`;
-      oilHtml=`<div class="fleet-row">
-        <span class="fleet-row-label">${cs?'Olej motor.':'Engine oil'}</span>
-        <span class="fleet-row-val ${sc}">${label}</span>
-      </div>`;
-    }
-    // Gearbox oil
-    if(isActive&&car.hasAutomatic&&car.gearboxOilInterval&&car.gearboxOilLastKm){
-      const left=(car.gearboxOilLastKm+car.gearboxOilInterval)-maxOdo;
-      const sc=left<=0?'due':left<=(car.gearboxOilWarn||1000)?'warn':'ok';
-      const label=left<=0?`${cs?'Prošlé o':'Overdue by'} ${fmtNum(Math.abs(left))} km`:`${fmtNum(left)} km`;
-      oilHtml+=`<div class="fleet-row">
-        <span class="fleet-row-label">${cs?'Převodovka':'Gearbox'}</span>
-        <span class="fleet-row-val ${sc}">${label}</span>
-      </div>`;
-    }
-    // 4x4 transfer-case oil
-    if(isActive&&car.has4x4&&car.xferOilInterval&&car.xferOilLastKm){
-      const left=(car.xferOilLastKm+car.xferOilInterval)-maxOdo;
-      const sc=left<=0?'due':left<=(car.xferOilWarn||1000)?'warn':'ok';
-      const label=left<=0?`${cs?'Prošlé o':'Overdue by'} ${fmtNum(Math.abs(left))} km`:`${fmtNum(left)} km`;
-      oilHtml+=`<div class="fleet-row">
-        <span class="fleet-row-label">${cs?'Čtyřkolka':'4×4'}</span>
-        <span class="fleet-row-val ${sc}">${label}</span>
-      </div>`;
-    }
+    // Routine maintenance intervals. Due items are shown in the attention list.
+    const oilHtml=(isActive?vehicleOilIntervals(car,maxOdo):[])
+      .filter(interval=>interval.left>interval.warn)
+      .map(interval=>`<div class="fleet-row">
+        <span class="fleet-row-label">${esc(interval.title)}</span>
+        <span class="fleet-row-val">${fmtNum(interval.left)} km</span>
+      </div>`).join('');
 
     // Last fuel
     let fuelHtml='';
     if(isActive&&lastFuel){
-      const diff=Math.round((today-new Date(lastFuel.date+'T12:00:00'))/86400000);
+      const diff=-vehicleDateDaysLeft(lastFuel.date,today);
       const when=diff===0?(cs?'dnes':'today'):diff===1?(cs?'včera':'yesterday'):`${diff} ${cs?'dní':'days'}`;
       fuelHtml=`<div class="fleet-row">
         <span class="fleet-row-label">${cs?'Tankování':'Last refuel'}</span>
-        <span class="fleet-row-val">${when} · ${fmtNum(lastFuel.liters,1)} l</span>
+        <span class="fleet-row-val">${when} · ${fmtNum(lastFuel.liters,1)} ${fuelUnit(lastFuel)}</span>
       </div>`;
     }
 
     // Doc pills — only show docs that have a date set
-    const docHtml=`<div class="fleet-doc-row">
-      ${(()=>{
-        // Planned service — badge has priority (in_progress overrides planned)
-        const activeJob = getActiveJobForCar(car.id);
-        if(activeJob){
-          const shop = activeJob.shop ? ` · ${esc(activeJob.shop)}` : '';
-          const tip = (cs?'Od ':'From ')+fmtDate(activeJob.startDate)+(activeJob.endDate?` → ${fmtDate(activeJob.endDate)}`:'');
-          return `<span class="fleet-doc-pill in_service" title="${esc(tip)}${esc(shop)}">🔧 ${esc(t('job_in_service_badge'))}${shop}</span>`;
-        }
-        const nextJob = getNextPlannedJobForCar(car.id);
-        if(nextJob){
-          const shop = nextJob.shop ? ` · ${esc(nextJob.shop)}` : '';
-          const tip = (cs?'Plán: ':'Scheduled: ')+fmtDate(nextJob.startDate);
-          return `<span class="fleet-doc-pill scheduled" title="${esc(tip)}${esc(shop)}">📅 ${esc(t('job_planned_badge'))} · ${fmtDate(nextJob.startDate)}</span>`;
-        }
-        return '';
-      })()}
-      ${car.stk?docLabel('STK',car.stk,car.stkWarn,cs?'Státní technická kontrola':'Technical Inspection'):''}
-      ${car.pov?docLabel('POV',car.pov,car.povWarn,cs?'Povinné ručení':'Liability Insurance'):''}
-      ${car.emission?docLabel(cs?'Emise':'Emiss.',car.emission,car.emissionWarn,cs?'Měření emisí':'Emission Check'):''}
-      ${car.insurance?docLabel(cs?'Havar':'Comp.',car.insurance,car.insuranceWarn,cs?'Havarjní pojištění':'Comprehensive Insurance'):''}
-      ${car.assist?docLabel(cs?'Asist':'Assist',car.assist,car.assistWarn,cs?'Asistenční služby':'Roadside Assistance'):''}
-      ${car.vignette?docLabel(cs?'Dálnice':'Vignette',car.vignette,car.vignetteWarn,cs?'Dálniční známka':'Motorway vignette'):''}
+    const fleetBadges=`
+      ${isActive&&car.stk?docLabel('STK',car.stk,car.stkWarn,cs?'Státní technická kontrola':'Technical Inspection'):''}
+      ${isActive&&car.pov?docLabel('POV',car.pov,car.povWarn,cs?'Povinné ručení':'Liability Insurance'):''}
+      ${isActive&&car.emission?docLabel(cs?'Emise':'Emiss.',car.emission,car.emissionWarn,cs?'Měření emisí':'Emission Check'):''}
+      ${isActive&&car.insurance?docLabel(cs?'Havar':'Comp.',car.insurance,car.insuranceWarn,cs?'Havarjní pojištění':'Comprehensive Insurance'):''}
+      ${isActive&&car.assist?docLabel(cs?'Asist':'Assist',car.assist,car.assistWarn,cs?'Asistenční služby':'Roadside Assistance'):''}
+      ${isActive&&car.vignette?docLabel(cs?'Dálnice':'Vignette',car.vignette,car.vignetteWarn,cs?'Dálniční známka':'Motorway vignette'):''}
       ${car.hasAutomatic?`<span class="fleet-doc-pill" style="background:var(--amber-dim);color:var(--amber);border-color:transparent">${cs?'Automat':'Auto'}</span>`:''}
       ${car.has4x4?`<span class="fleet-doc-pill" style="background:var(--amber-dim);color:var(--amber);border-color:transparent">4×4</span>`:''}
-    </div>`;
-
-    // Overall alert level — only for active cars
-    const docStatuses=isActive?[
-      docStatus(car.stk,car.stkWarn),docStatus(car.pov,car.povWarn),
-      docStatus(car.emission,car.emissionWarn),docStatus(car.insurance,car.insuranceWarn),
-      docStatus(car.assist,car.assistWarn),docStatus(car.vignette,car.vignetteWarn)
-    ]:[];
-    const oilLeft=isActive&&car.oilInterval&&car.oilLastKm?(car.oilLastKm+car.oilInterval)-maxOdo:999999;
-    const oilSc=oilLeft<=0?'due':oilLeft<=(car.oilWarn||1000)?'warn':'ok';
-    const gearboxLeft=isActive&&car.hasAutomatic&&car.gearboxOilInterval&&car.gearboxOilLastKm?(car.gearboxOilLastKm+car.gearboxOilInterval)-maxOdo:999999;
-    const gearboxSc=gearboxLeft<=0?'due':gearboxLeft<=(car.gearboxOilWarn||1000)?'warn':'ok';
-    const xferLeft=isActive&&car.has4x4&&car.xferOilInterval&&car.xferOilLastKm?(car.xferOilLastKm+car.xferOilInterval)-maxOdo:999999;
-    const xferSc=xferLeft<=0?'due':xferLeft<=(car.xferOilWarn||1000)?'warn':'ok';
-    const allStatuses=isActive?[...docStatuses,oilSc,gearboxSc,xferSc]:[];
-    const cardAccent=!isActive?'var(--border)':allStatuses.includes('due')?'var(--red)':allStatuses.includes('warn')?'var(--amber)':'var(--border)';
+    `.trim();
 
     const statusCls = car.status || 'operational';
     const classPill = (car.classification && car.classification!=='standard')
       ? `<span class="class-badge ${esc(car.classification)}">${esc(carClassificationLabel(car.classification))}</span>` : '';
-    const salePill = (car.status==='for_sale' && car.salePrice)
-      ? `<span class="class-badge for-sale-price" title="${esc(t('sale_price'))}">${esc(t('sale_price'))}: ${fmtMoney(car.salePrice)}</span>` : '';
-
-    return `<div class="fleet-card ${isArchived?'archived':''}" style="border-color:${cardAccent}" data-action="selectCar" data-id="${safeId(car.id)}">
+    return `<div class="fleet-card ${isArchived?'archived':''}" data-alert-level="${alertLevel}" data-action="selectCar" data-id="${safeId(car.id)}">
       <div class="fleet-card-header">
         ${carDotHtml(car.color||'#888', 'fleet-card-dot')}
         <div class="fleet-card-title">
-          <div class="fleet-card-name">${esc(car.make||'')} ${esc(car.model||'')} ${car.year?'('+esc(car.year)+')':''}</div>
+          <button type="button" class="fleet-card-name" data-action="selectCar" data-id="${safeId(car.id)}">${esc(car.make||'')} ${esc(car.model||'')} ${car.year?'('+esc(car.year)+')':''}</button>
           <div class="fleet-card-sub">${esc(car.plate||'—')}</div>
         </div>
         <span class="fleet-card-km">${fmtNum(maxOdo)} km</span>
       </div>
       <div class="fleet-card-body">
-        ${docHtml}
+        ${renderVehicleAttention(attention,car.id,2)}
+        ${fleetBadges?`<div class="fleet-doc-row">${fleetBadges}</div>`: ''}
         ${oilHtml}
         ${fuelHtml}
-        ${avgC>0?`<div class="fleet-row">
+        ${avgConsumption!=='—'?`<div class="fleet-row">
           <span class="fleet-row-label">${cs?'Průměrná spotřeba':'Avg consumption'}</span>
-          <span class="fleet-row-val">${fmtNum(avgC,1)} l/100 km</span>
+          <span class="fleet-row-val">${avgConsumption}</span>
         </div>`:''}
       </div>
-      <div class="fleet-card-footer" style="${!isActive?'opacity:.7':''}"> 
+      <div class="fleet-card-footer">
         <span class="status-badge st-${statusCls}">${esc(carStatusLabel(car.status))}</span>
         ${classPill}
-        ${salePill}
-        <div style="flex:1"></div>
-        <button class="btn btn-ghost" style="font-size:.78rem;padding:6px 12px;min-height:36px;" data-action="openCarEdit" data-id="${safeId(car.id)}" data-stop-propagation="1" title="${cs?'Upravit vozidlo':'Edit vehicle'}">${cs?'Upravit':'Edit'}</button>
+        <button class="btn btn-ghost fleet-edit" data-action="openCarEdit" data-id="${safeId(car.id)}" data-stop-propagation="1" title="${cs?'Upravit vozidlo':'Edit vehicle'}">${cs?'Upravit':'Edit'}</button>
       </div>
     </div>`;
   })(car);
   });
 
-  // ── Fleet highlight statistics ───────────────────
-  const allActive=state.cars.filter(c=>!isCarArchived(c));
-  const fleetTotalCost=allActive.reduce((s,c)=>s+getServiceCost(c.id)+getTotalFuelCost(c.id)+getPurchaseCost(c.id),0);
-  const fleetTotalKm=allActive.reduce((s,c)=>s+getKmDriven(c.id),0);
-  // Most expensive vehicle (service + fuel + purchase)
-  const costByCar=allActive.map(c=>({car:c,cost:getServiceCost(c.id)+getTotalFuelCost(c.id)+getPurchaseCost(c.id)}))
-    .sort((a,b)=>b.cost-a.cost);
-  const topCar=costByCar[0];
-  // Average cost per km (weighted — total cost / total km, excluding purchase)
-  const fleetRunCost=allActive.reduce((s,c)=>s+getServiceCost(c.id)+getTotalFuelCost(c.id),0);
-  const fleetCostPerKm=fleetTotalKm>0?fleetRunCost/fleetTotalKm:0;
-
-  const archCollapsed = state.archiveCollapsed===true; // default false (expanded)
   el.innerHTML=`
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px;">
-      <div></div>
-      <button class="btn btn-ghost" data-action="openCarEdit" style="font-size:.82rem;">
+    <div class="fleet-list-header">
+      <button class="btn btn-ghost fleet-add-vehicle" data-action="openCarEdit">
         + ${cs?'Přidat vozidlo':'Add vehicle'}
       </button>
+      ${activeCars.length?`<div class="section-title">${t('active_vehicles')} <span style="color:var(--text3);font-weight:400">(${activeCars.length})</span></div>`:''}
     </div>
-    ${''}
-    ${activeCars.length?`<div class="section-title" style="margin-bottom:12px;">${t('active_vehicles')} <span style="color:var(--text3);font-weight:400">(${activeCars.length})</span></div><div class="fleet-grid" style="margin-bottom:28px;">${activeCars.map(c=>cardsMap[c.id]).join('')}</div>`:''}
-    ${archivedCars.length?`
-      <div class="section-title job-section-collapse ${archCollapsed?'collapsed':''}" data-action="toggleArchiveSection" style="margin-bottom:12px;color:var(--text2);cursor:pointer;">
-        <span class="chev">▼</span> ${t('vehicle_archive')} <span style="color:var(--text3);font-weight:400">(${archivedCars.length})</span>
-      </div>
-      <div class="fleet-grid" id="fleet-archive-grid" ${archCollapsed?'style="display:none"':''}>${archivedCars.map(c=>cardsMap[c.id]).join('')}</div>`
-    :''}`;
+    ${activeCars.length?`<div class="fleet-grid" style="margin-bottom:28px;">${activeCars.map(c=>cardsMap[c.id]).join('')}</div>`:''}
+    ${archivedCars.length?renderCollapsibleSection(
+      'fleet-archive',t('vehicle_archive'),archivedCars.length,
+      `<div class="fleet-grid">${archivedCars.map(c=>cardsMap[c.id]).join('')}</div>`,true
+    ):''}`;
 }
 
 // ─── DASHBOARD ───────────────────────────────────────────────
@@ -2178,52 +2203,42 @@ function renderDashboard(){
   const kmDriven=getKmDriven(car.id);
   const total=getServiceCost(car.id)+getTotalFuelCost(car.id)+getPurchaseCost(car.id);
   const costPerKm=getCostPerKm(car.id);          // EXCLUDING vehicle purchase
-  const avgConsumption=avgConsumptionVal(car.id); // full-tank method
+  const avgConsumption=formatConsumption(consumptionByUnit([car]));
   const kmThisYear=getKmThisYear(car.id);
 
-  const alerts=buildAlerts(car);
-  // Also inject automatic tire-change reminders into dashboard alerts
-  getAutoReminders(car).filter(r=>r.id.includes('tire')).forEach(r=>{
-    alerts.push({level:r.sc==='due'?'danger':'warn', title:r.name, detail:r.detail});
-  });
-  const alertsHtml=alerts.length?`<div class="alerts-list">${alerts.map(a=>`
-    <div class="alert-item ${a.level}">
-      <span class="alert-icon"></span>
-      <span class="alert-text"><strong>${esc(a.title)}</strong><small>${esc(a.detail)}</small></span>
-    </div>`).join('')}</div>`:'';
+  const attention=vehicleAttention(car);
 
   // Doc cards
   const today=new Date();today.setHours(0,0,0,0);
   function docCard(label,date,warnDays,tooltip){
     if(!date)return`<div class="doc-card" title="${tooltip||''}"><div class="doc-label">${label}</div><div class="doc-date" style="color:var(--text3)">—</div></div>`;
-    const d=new Date(date+'T12:00:00');const diff=Math.round((d-today)/86400000);
+    const diff=vehicleDateDaysLeft(date,today);
     const cls=diff<0?'due':diff<(warnDays||30)?'warn':'ok';
     const meta=diff<0?`<span style="color:var(--red)">${Math.abs(diff)} ${t('days')} ${state.lang==='cs'?'prošlé':'overdue'}</span>`:`${diff} ${t('days')}`;
     return`<div class="doc-card ${cls}" title="${tooltip||''} — ${state.lang==='cs'?'vyprší':'expires'}: ${fmtDate(date)}"><div class="doc-label">${label}</div><div class="doc-date">${fmtDate(date)}</div><div class="doc-meta">${meta}</div></div>`;
   }
 
-  const lastFuel=fuels.length?[...fuels].sort((a,b)=>b.date.localeCompare(a.date)||b.odo-a.odo)[0]:null;
-  const recent=[...recs].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+  const lastFuel=fuels.filter(f=>f.date).sort((a,b)=>b.date.localeCompare(a.date)||b.odo-a.odo)[0];
+  const recent=[...recs].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,5);
 
   el.innerHTML=`
-    ${alertsHtml}
     <div class="car-header">
       ${carDotHtml(car.color||'#888', 'car-header-dot')}
       <div class="car-header-info">
         <div class="car-header-name">${esc(car.make||'')} ${esc(car.model||'')} ${car.year?'('+esc(car.year)+')':''}</div>
         <div class="car-header-meta">
           ${[
+            fmtNum(maxOdo)+' km',
             car.plate?`<strong>${esc(car.plate)}</strong>`:'',
             car.vin?`VIN: ${esc(car.vin)}`:'',
             car.fuelType?esc(FUEL_TYPE_LABELS[car.fuelType]?.[state.lang]||car.fuelType):'',
-            fmtNum(maxOdo)+' km',
             car.acquired?(cs?'od':'since')+' '+fmtDate(car.acquired):'',
             car.decommissioned?(cs?'vyřazeno':'decom.')+' '+fmtDate(car.decommissioned):'',
           ].filter(Boolean).join(' · ')}
           <span class="status-badge st-${car.status||'operational'}" style="margin-left:8px;">${esc(carStatusLabel(car.status))}</span>
           ${(car.classification&&car.classification!=='standard')?`<span class="class-badge ${esc(car.classification)}" style="margin-left:6px">${esc(carClassificationLabel(car.classification))}</span>`:''}
           ${(car.status==='for_sale'&&car.salePrice)?`<span class="class-badge for-sale-price" style="margin-left:6px">${fmtMoney(car.salePrice)}</span>`:''}
-          ${(car.status==='for_sale'&&car.saleAdUrl)?`<a class="class-badge for-sale-price" style="margin-left:6px;text-decoration:none" href="${esc(car.saleAdUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(car.saleAdUrl)}">${cs?'Inzerát':'Listing'} ↗</a>`:''}
+          ${(car.status==='for_sale'&&car.saleAdUrl)?`<a class="class-badge for-sale-price" style="margin-left:6px;text-decoration:none" href="${esc(car.saleAdUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(car.saleAdUrl)}">${cs?'Inzerát':'Listing'}</a>`:''}
           ${car.hasAutomatic?`<span class="cat-badge" style="background:rgba(108,143,255,.12);color:var(--accent);margin-left:6px">${cs?'Automat':'Auto'}</span>`:''}
           ${car.has4x4?`<span class="cat-badge" style="background:rgba(52,211,153,.12);color:var(--green);margin-left:4px">4×4</span>`:''}
           ${(car.oilType||car.coolantType)?`<span style="display:block;margin-top:4px;color:var(--text3)">${[
@@ -2232,8 +2247,11 @@ function renderDashboard(){
           ].filter(Boolean).join(' · ')}</span>`:''}
         </div>
       </div>
-      <button class="row-btn" data-action="openCarEdit" data-id="${safeId(car.id)}" style="width:36px;height:36px;flex-shrink:0;" title="${state.lang==='cs'?'Upravit vozidlo':'Edit vehicle'}"><span class="edit-icon">✏</span></button>
+      <button type="button" class="btn btn-ghost car-header-edit" data-action="openCarEdit" data-id="${safeId(car.id)}"
+        aria-label="${cs?'Upravit vozidlo':'Edit vehicle'}">${cs?'Upravit':'Edit'}</button>
     </div>
+
+    ${renderVehicleAttention(attention,car.id)}
 
     <div class="doc-row" style="${isCarArchived(car)?'display:none':'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-bottom:22px'}">
       ${isCarArchived(car)?'':`
@@ -2250,14 +2268,14 @@ function renderDashboard(){
       <div class="stat-card yellow"><div class="stat-label">${t('total_spent')}</div><div class="stat-value small">${fmtMoney(total)}</div></div>
       <div class="stat-card blue"><div class="stat-label">${t('current_odo')}</div><div class="stat-value">${fmtNum(maxOdo)}</div><div class="stat-sub">km</div></div>
       <div class="stat-card" style="border-top:2px solid var(--green)"><div class="stat-label">${t('km_this_year')}</div><div class="stat-value">${fmtNum(kmThisYear)}</div><div class="stat-sub">km · ${new Date().getFullYear()}</div></div>
-      <div class="stat-card green"><div class="stat-label">${t('cost_per_km')}</div><div class="stat-value small">${fmtMoney(costPerKm)}</div><div class="stat-sub">${fmtNum(kmDriven)} km</div></div>
-      <div class="stat-card orange"><div class="stat-label">${t('avg_consumption')}</div><div class="stat-value small">${avgConsumption>0?fmtNum(avgConsumption,1)+' l/100km':'—'}</div></div>
+      <div class="stat-card green"><div class="stat-label">${t('cost_per_km')}</div><div class="stat-value small">${costPerKm===null?'—':fmtMoney(costPerKm)}</div><div class="stat-sub">${fmtNum(kmDriven)} km</div></div>
+      <div class="stat-card orange"><div class="stat-label">${t('avg_consumption')}</div><div class="stat-value small">${avgConsumption}</div></div>
       <div class="stat-card" style="border-top:2px solid var(--green)">
         <div class="stat-label">${state.lang==='cs'?'Poslední tankování':'Last refuel'}</div>
         ${lastFuel?`
           <div class="stat-value small">${fmtDate(lastFuel.date)}</div>
-          <div class="stat-sub">${fmtNum(lastFuel.odo)} km · ${fmtNum(lastFuel.liters,1)} l · ${fmtMoney(lastFuel.cost)}</div>
-          <div class="stat-sub" style="margin-top:2px;">${fuelTypeLabel(lastFuel.fuelTypeId)}${lastFuel.fullTank?' · <span style="color:var(--green)">'+(state.lang==='cs'?'plná nádrž':'full tank')+'</span>':''}</div>
+          <div class="stat-sub">${fmtNum(lastFuel.odo)} km · ${fmtNum(lastFuel.liters,1)} ${fuelUnit(lastFuel)} · ${fmtMoney(lastFuel.cost)}</div>
+          <div class="stat-sub" style="margin-top:2px;">${fuelTypeLabel(lastFuel.fuelTypeId)}${lastFuel.fullTank?' · <span style="color:var(--green)">'+(fuelUnit(lastFuel)==='kWh'?(cs?'plné nabití':'full charge'):(cs?'plná nádrž':'full tank'))+'</span>':''}</div>
         `:`<div class="stat-value small" style="color:var(--text3)">—</div>`}
       </div>
     </div>
@@ -2310,45 +2328,106 @@ function renderDashboard(){
           <td class="td-mono td-muted">${fmtNum(r.odo)}</td>
           <td>${esc(r.desc)}</td>
           <td><span class="cat-badge" style="background:${CAT_COLORS[r.cat]||'#555'}22;color:${CAT_COLORS[r.cat]||'#aaa'}">${esc(getCatDisplay(r.cat))}</span></td>
-          <td class="td-right td-mono">${fmtMoney((r.qty||1)*(r.price||0))}</td>
+          <td class="td-right td-mono">${fmtMoney(recordCost(r))}</td>
         </tr>`).join(''):`<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px">${t('no_records')}</td></tr>`}
       </tbody>
     </table></div></div>`;
 }
 
+function vehicleDateDaysLeft(date,today=new Date()){
+  const localDay=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate());
+  return (Date.parse(date+'T00:00:00Z')-localDay)/86400000;
+}
+
+function vehicleOilIntervals(car,odo){
+  const cs=state.lang==='cs';
+  return [
+    {title:cs?'Motorový olej':'Engine oil',interval:car.oilInterval,lastKm:car.oilLastKm,warn:car.oilWarn},
+    {title:cs?'Olej v převodovce':'Gearbox oil',interval:car.hasAutomatic&&car.gearboxOilInterval,lastKm:car.gearboxOilLastKm,warn:car.gearboxOilWarn},
+    {title:cs?'Olej pohonu 4×4':'4×4 drive oil',interval:car.has4x4&&car.xferOilInterval,lastKm:car.xferOilLastKm,warn:car.xferOilWarn},
+  ].filter(item=>item.interval&&item.lastKm!=null)
+    .map(item=>({title:item.title,left:item.lastKm+item.interval-odo,warn:item.warn||1000}));
+}
+
+function vehicleAttention(car){
+  const driving=!isCarArchived(car)&&!isCarSuspended(car);
+  const alerts=driving?buildAlerts(car):[];
+  if(driving){
+    for(const reminder of getAutoReminders(car).filter(item=>item.id.startsWith('auto_tire'))){
+      alerts.push({level:reminder.sc==='due'?'danger':'warn',title:reminder.name,detail:reminder.detail});
+    }
+  }
+  const activeJob=getActiveJobForCar(car.id);
+  const job=activeJob||getNextPlannedJobForCar(car.id);
+  if(job) alerts.push({
+    level:'info',
+    title:t(activeJob?'job_in_service_badge':'job_planned_badge'),
+    detail:[[...new Set([job.startDate,job.endDate].filter(Boolean))].map(fmtDate).join(' → '),job.shop||''].filter(Boolean).join(' · '),
+  });
+  const severity={danger:0,warn:1,info:2};
+  return alerts.sort((a,b)=>severity[a.level]-severity[b.level]);
+}
+
+function vignetteRemoveButton(carId){
+  const cs=state.lang==='cs';
+  return `<button type="button" class="btn btn-ghost vignette-remove" data-action="removeVignette"
+    data-id="${safeId(carId)}" aria-label="${cs?'Odebrat dálniční známku':'Remove motorway vignette'}">${cs?'Odebrat':'Remove'}</button>`;
+}
+
+function removeVignette(carId){
+  const car=getCar(carId);
+  if(!car?.vignette) return;
+  const cs=state.lang==='cs';
+  const carLabel=[car.make,car.model].filter(Boolean).join(' ');
+  const name=carLabel?' ('+carLabel+')':'';
+  if(!confirm(cs?`Odebrat dálniční známku${name}? Uložená platnost se smaže.`:`Remove the motorway vignette${name}? Its saved expiry date will be cleared.`)) return;
+  const cars=state.cars.map(item=>item===car?{...car,vignette:null,vignetteWarn:null}:item);
+  if(!saveData({cars})) return;
+  renderPage();
+  showToast(cs?'Dálniční známka odebrána':'Motorway vignette removed','success');
+}
+
+function renderVehicleAttention(alerts,carId,limit=alerts.length){
+  if(!alerts.length) return '';
+  const cs=state.lang==='cs';
+  const remaining=alerts.length-limit;
+  return `<section class="vehicle-attention">
+    <h3>${cs?'Termíny a servis':'Deadlines and service'}</h3>
+    <ul class="alerts-list">${alerts.slice(0,limit).map(alert=>`
+      <li class="alert-item ${alert.level}"${alert.vignette?` data-vignette-car="${safeId(carId)}"`:''}>
+        <span class="vehicle-alert-status">${alert.level==='danger'?(cs?'Po termínu':'Overdue'):
+          alert.level==='warn'?(cs?'Brzy':'Due soon'):(cs?'Servis':'Service')}</span>
+        <span class="alert-text"><strong>${esc(alert.title)}</strong>${alert.detail?`<small>${esc(alert.detail)}</small>`:''}</span>
+        ${alert.vignette?vignetteRemoveButton(carId):''}
+      </li>`).join('')}</ul>
+    ${remaining>0?`<p>${cs?'Další položky v detailu vozu':'More items in vehicle details'} (${remaining})</p>`:''}
+  </section>`;
+}
+
 function buildAlerts(car){
-  const alerts=[];const today=new Date();today.setHours(0,0,0,0);
-  function chkDate(label,date,warnDays){
-    if(!date)return;
-    const d=new Date(date+'T12:00:00');const diff=Math.round((d-today)/86400000);
-    if(diff<0)alerts.push({level:'danger',title:label,detail:fmtDate(date)+' ('+Math.abs(diff)+' '+t('days')+')'});
-    else if(diff<(warnDays||30))alerts.push({level:'warn',title:label,detail:fmtDate(date)+' ('+diff+' '+t('days')+')'});
+  const alerts=[];
+  const cs=state.lang==='cs';
+  const today=new Date();
+  function chkDate(label,date,warnDays,vignette=false){
+    if(!date) return;
+    const days=vehicleDateDaysLeft(date,today);
+    if(days<(warnDays||30)) alerts.push({
+      level:days<0?'danger':'warn',title:label,detail:fmtDate(date),vignette,
+    });
   }
   chkDate(t('stk_expires'),car.stk,car.stkWarn);
   chkDate(t('emission_expires'),car.emission,car.emissionWarn);
   chkDate(t('insurance_expires'),car.pov,car.povWarn);
-  chkDate(car.insurance?(state.lang==='cs'?'Havarijní pojištění':'Comp. insurance'):null,car.insurance,car.insuranceWarn);
-  chkDate(car.assist?(state.lang==='cs'?'Asistenční služby':'Roadside assistance'):null,car.assist,car.assistWarn);
-  chkDate(car.vignette?(state.lang==='cs'?'Dálniční známka':'Motorway vignette'):null,car.vignette,car.vignetteWarn);
+  chkDate(cs?'Havarijní pojištění':'Comp. insurance',car.insurance,car.insuranceWarn);
+  chkDate(cs?'Asistenční služby':'Roadside assistance',car.assist,car.assistWarn);
+  chkDate(cs?'Dálniční známka':'Motorway vignette',car.vignette,car.vignetteWarn,true);
   const maxOdo=getMaxOdo(car.id);
-  if(car.oilInterval&&car.oilLastKm){
-    const left=(car.oilLastKm+car.oilInterval)-maxOdo;
-    if(left<=0)alerts.push({level:'danger',title:state.lang==='cs'?'Výměna oleje':'Oil change',detail:`${Math.abs(left)} km ${state.lang==='cs'?'prošlé':'overdue'}`});
-    else if(left<=(car.oilWarn||1000))alerts.push({level:'warn',title:state.lang==='cs'?'Výměna oleje':'Oil change',detail:`${t('oil_due')} ${fmtNum(left)} km`});
-  }
-  // Gearbox oil change (automatic transmission)
-  if(car.hasAutomatic&&car.gearboxOilInterval&&car.gearboxOilLastKm){
-    const left=(car.gearboxOilLastKm+car.gearboxOilInterval)-maxOdo;
-    const warnKm=car.gearboxOilWarn||1000;
-    if(left<=0)alerts.push({level:'danger',title:state.lang==='cs'?'Výměna oleje v převodovce':'Gearbox oil change',detail:`${Math.abs(left)} km ${state.lang==='cs'?'prošlé':'overdue'}`});
-    else if(left<=warnKm)alerts.push({level:'warn',title:state.lang==='cs'?'Výměna oleje v převodovce':'Gearbox oil change',detail:`${t('oil_due')} ${fmtNum(left)} km`});
-  }
-  // 4x4 transfer-case oil change (4x4 drive)
-  if(car.has4x4&&car.xferOilInterval&&car.xferOilLastKm){
-    const left=(car.xferOilLastKm+car.xferOilInterval)-maxOdo;
-    const warnKm=car.xferOilWarn||1000;
-    if(left<=0)alerts.push({level:'danger',title:state.lang==='cs'?'Výměna oleje ve čtyřkolce':'4×4 oil change',detail:`${Math.abs(left)} km ${state.lang==='cs'?'prošlé':'overdue'}`});
-    else if(left<=warnKm)alerts.push({level:'warn',title:state.lang==='cs'?'Výměna oleje ve čtyřkolce':'4×4 oil change',detail:`${t('oil_due')} ${fmtNum(left)} km`});
+  for(const item of vehicleOilIntervals(car,maxOdo)){
+    if(item.left<=item.warn) alerts.push({
+      level:item.left<=0?'danger':'warn',
+      title:item.title,
+      detail:fmtNum(Math.abs(item.left))+' km '+(item.left<0?(cs?'po termínu':'overdue'):(cs?'zbývá':'remaining')),
+    });
   }
   state.reminders.filter(r=>r.carId===car.id).forEach(rem=>{
     if(rem.type==='km'){
@@ -2356,7 +2435,7 @@ function buildAlerts(car){
       if(left<=0)alerts.push({level:'danger',title:rem.name,detail:`${Math.abs(left)} km ${state.lang==='cs'?'prošlé':'overdue'}`});
       else if(left<=(rem.warnAt||1000))alerts.push({level:'warn',title:rem.name,detail:`${fmtNum(left)} ${t('km_left')}`});
     }else if(rem.type==='date'&&rem.date){
-      const d=new Date(rem.date+'T12:00:00');const diff=Math.round((d-today)/86400000);
+      const diff=vehicleDateDaysLeft(rem.date,today);
       if(diff<0)alerts.push({level:'danger',title:rem.name,detail:fmtDate(rem.date)});
       else if(diff<30)alerts.push({level:'warn',title:rem.name,detail:fmtDate(rem.date)+' ('+diff+' '+t('days')+')'});
     }
@@ -2365,6 +2444,39 @@ function buildAlerts(car){
 }
 
 // ─── RECORDS PAGE ────────────────────────────────────────────
+function renderHistoryHeader({title,total,search,kind,addLabel,filters=''}){
+  const fuel=kind==='fuel';
+  const searchLabel=state.lang==='cs'
+    ?(fuel?'Hledat v tankování':'Hledat v záznamech')
+    :(fuel?'Search fuel entries':'Search records');
+  return `<div class="table-header history-header">
+    <h2 class="table-header-title">${esc(title)} <span class="history-count">(${total})</span></h2>
+    <button type="button" class="btn btn-primary history-add" data-action="${fuel?'openFuelModal':'openRecordModal'}">${esc(addLabel)}</button>
+    <div class="history-filters">
+      <input type="search" class="search-input" id="${kind}-history-search" maxlength="200" aria-label="${esc(searchLabel)}"
+        placeholder="${esc(searchLabel)}" value="${esc(search||'')}" data-oninput="${fuel?'setFuelSearch':'setRecordsSearch'}">
+      ${filters}
+    </div>
+  </div>`;
+}
+
+function renderHistoryEmpty(columns,filtered){
+  const text=filtered
+    ?(state.lang==='cs'?'Filtrům neodpovídá žádný záznam.':'No entries match the filters.')
+    :t('no_records');
+  return `<tr><td colspan="${columns}" class="history-empty">${esc(text)}</td></tr>`;
+}
+
+function renderHistoryPagination(page,pages,action){
+  if(pages<=1) return '';
+  const cs=state.lang==='cs';
+  return `<nav class="pagination history-pagination" aria-label="${cs?'Stránkování':'Pagination'}">
+    <button class="page-btn" data-action="${action}" data-dir="-1" aria-label="${cs?'Předchozí stránka':'Previous page'}" ${page<=1?'disabled':''}>‹</button>
+    <span>${page} / ${pages}</span>
+    <button class="page-btn" data-action="${action}" data-dir="1" aria-label="${cs?'Další stránka':'Next page'}" ${page>=pages?'disabled':''}>›</button>
+  </nav>`;
+}
+
 function renderRecords(){
   const el=document.getElementById('content');
   const car=getCar(state.currentCarId);
@@ -2375,7 +2487,7 @@ function renderRecords(){
   if(state.search){const q=state.search.toLowerCase();recs=recs.filter(r=>r.desc.toLowerCase().includes(q)||getCatDisplay(r.cat).toLowerCase().includes(q)||(r.note||'').toLowerCase().includes(q));}
   recs=[...recs].sort((a,b)=>{
     let av=a[state.sortField],bv=b[state.sortField];
-    if(state.sortField==='total'){av=(a.qty||1)*(a.price||0);bv=(b.qty||1)*(b.price||0);}
+    if(state.sortField==='total'){av=recordCost(a);bv=recordCost(b);}
     if(av<bv)return-state.sortDir;if(av>bv)return state.sortDir;return 0;
   });
   const total=recs.length;const pages=Math.ceil(total/state.pageSize)||1;
@@ -2386,16 +2498,16 @@ function renderRecords(){
   const cs=state.lang==='cs';
 
   // Stat cards — computed over ALL records (no filter)
-  const totalCost=allRecs.reduce((s,r)=>s+(r.qty||1)*(r.price||0),0);
-  const maxRec=allRecs.filter(r=>r.cat!=='Nákup vozidla').reduce((m,r)=>{const v=(r.qty||1)*(r.price||0);return v>m.v?{v,r}:m},{v:0,r:null});
+  const totalCost=getTotalCost(car.id);
+  const maxRec=allRecs.filter(r=>!isPurchase(r)).reduce((max,r)=>recordCost(r)>recordCost(max)?r:max,{price:0});
   const lastRec=[...allRecs].sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
-  const topCatMap={};allRecs.forEach(r=>{const v=(r.qty||1)*(r.price||0);topCatMap[r.cat]=(topCatMap[r.cat]||0)+v;});
+  const topCatMap=Object.create(null);allRecs.forEach(r=>{const cat=normalizeCat(r.cat);topCatMap[cat]=(topCatMap[cat]||0)+recordCost(r);});
   const topCat=Object.entries(topCatMap).sort((a,b)=>b[1]-a[1])[0];
 
   el.innerHTML=`
   <div class="records-layout">
   <div class="records-master">
-    <div class="stats-grid" style="margin-bottom:18px;">
+    <div class="stats-grid record-stats">
       <div class="stat-card yellow" title="${cs?'Součet všech servisních výdajů (bez paliva)':'Sum of all service expenses (excl. fuel)'}">
         <div class="stat-label">${cs?'Celkem za záznamy':'Total (records)'}</div>
         <div class="stat-value small">${fmtMoney(totalCost)}</div>
@@ -2406,10 +2518,10 @@ function renderRecords(){
         <div class="stat-value">${allRecs.length}</div>
         <div class="stat-sub">${cs?'Celkem položek':'Total items'}</div>
       </div>
-      <div class="stat-card red" title="${cs?'Nejvyšší jednorázový výdaj v historii záznamů':'Highest single expense in records history'}">
+      <div class="stat-card red" title="${cs?'Nejvyšší jednorázový výdaj bez nákupu vozidla':'Highest single expense excluding vehicle purchase'}">
         <div class="stat-label">${cs?'Nejvyšší výdaj':'Highest expense'}</div>
-        <div class="stat-value small">${maxRec.r?fmtMoney(maxRec.v):'—'}</div>
-        <div class="stat-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;">${maxRec.r?esc(maxRec.r.desc):''}</div>
+        <div class="stat-value small">${maxRec.id?fmtMoney(recordCost(maxRec)):'—'}</div>
+        <div class="stat-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;">${maxRec.id?esc(maxRec.desc):''}</div>
       </div>
       <div class="stat-card" style="border-top:2px solid var(--blue)" title="${cs?'Datum a stav tachometru posledního servisního záznamu':'Date and odometer of the most recent service record'}">
         <div class="stat-label">${cs?'Poslední záznam':'Last record'}</div>
@@ -2417,21 +2529,21 @@ function renderRecords(){
         <div class="stat-sub">${lastRec&&lastRec.odo?fmtNum(lastRec.odo)+' km':''}</div>
       </div>
       <div class="stat-card" style="border-top:2px solid var(--accent)" title="${cs?'Kategorie s nejvyššími celkovými výdaji':'Category with the highest total spend'}">
-        <div class="stat-label">${cs?'Nejčastější kategorie':'Top category'}</div>
+        <div class="stat-label">${cs?'Nejnákladnější kategorie':'Highest-spend category'}</div>
         <div class="stat-value small" style="font-size:.9rem;">${topCat?esc(getCatDisplay(topCat[0])):'—'}</div>
         <div class="stat-sub">${topCat?fmtMoney(topCat[1]):''}</div>
       </div>
     </div>
 
     <div class="table-wrap">
-    <div class="table-header">
-      <span class="table-header-title">${t('records')} <span style="color:var(--text3);font-size:.8rem;">(${total})</span></span>
-      <input class="search-input" placeholder="${t('search_placeholder')}" value="${esc(state.search||'')}" data-oninput="setRecordsSearch">
-      <select class="filter-select" data-onchange="setFilterCat">
+    ${renderHistoryHeader({
+      title:t('records'),total,search:state.search,kind:'records',
+      addLabel:allRecs.length?(cs?'Nový záznam':'New record'):(cs?'Přidat první záznam':'Add first record'),
+      filters:`<select class="filter-select" id="records-history-category" aria-label="${esc(t('cat'))}" data-onchange="setFilterCat">
         <option value="">${t('all_cats')}</option>
         ${cats.map(c=>`<option value="${esc(c)}" ${state.filterCat===c?'selected':''}>${esc(getCatDisplay(c))}</option>`).join('')}
-      </select>
-    </div>
+      </select>`,
+    })}
     <div class="table-scroll"><table><thead><tr>
       <th data-action="sortBy" data-col="date">${t('date')} ${sa('date')}</th>
       <th class="col-odo" data-action="sortBy" data-col="odo">${t('odo')} ${sa('odo')}</th>
@@ -2451,22 +2563,15 @@ function renderRecords(){
       <td><span class="cat-badge" style="background:${CAT_COLORS[r.cat]||'#555'}22;color:${CAT_COLORS[r.cat]||'#aaa'}">${esc(getCatDisplay(r.cat))}</span></td>
       <td class="td-right td-mono col-qty">${fmtNum(r.qty,r.qty%1?2:0)}</td>
       <td class="td-right td-mono col-uprice">${fmtMoney(r.price)}</td>
-      <td class="td-right td-mono">${fmtMoney((r.qty||1)*(r.price||0))}</td>
+      <td class="td-right td-mono">${fmtMoney(recordCost(r))}</td>
       <td><div class="row-actions">
-        <button class="row-btn" data-action="selectRecord" data-id="${sid}" data-stop-propagation="1" title="${state.lang==='cs'?'Upravit záznam':'Edit record'}"><span class="edit-icon">✏</span></button>
+        <button type="button" class="btn btn-ghost compact-action" data-action="selectRecord" data-id="${sid}" data-stop-propagation="1" aria-label="${state.lang==='cs'?'Upravit záznam':'Edit record'}">${state.lang==='cs'?'Upravit':'Edit'}</button>
         <button class="row-btn del" data-action="deleteRecord" data-id="${sid}" title="${state.lang==='cs'?'Smazat záznam':'Delete record'}">✕</button>
       </div></td>
     </tr>`;
-    }).join(''):`<tr><td colspan="8"><div style="text-align:center;padding:32px 20px;color:var(--text3)">
-      <div style="margin-bottom:12px">${t('no_records')}</div>
-      <button class="btn btn-primary" data-action="openRecordModal">${cs?'Přidat první záznam':'Add first record'}</button>
-    </div></td></tr>`}
+    }).join(''):renderHistoryEmpty(8,allRecs.length>0)}
     </tbody></table></div>
-    <div class="pagination"><span class="flex1">${t('total_records')}: ${total}</span>
-      <button class="page-btn" data-action="changePage" data-dir="-1" ${state.page<=1?'disabled':''}>‹</button>
-      <span>${state.page} / ${pages}</span>
-      <button class="page-btn" data-action="changePage" data-dir="1" ${state.page>=pages?'disabled':''}>›</button>
-    </div>
+    ${renderHistoryPagination(state.page,pages,'changePage')}
   </div>
   </div>
   <div class="records-detail" id="records-detail"></div>
@@ -2555,7 +2660,7 @@ function renderRecordDetail(){
           <textarea class="form-textarea" id="ri-note" maxlength="2000"></textarea>
         </div>
       </div>
-      <div id="ri-errors" style="margin-top:10px"></div>
+      <div id="ri-errors" class="form-errors" role="status"></div>
     </div>
     <div class="records-detail-foot">
       <button class="btn btn-danger" data-action="deleteRecord" data-id="${safeId(rec.id)}" style="margin-right:auto">${cs?'Smazat':'Delete'}</button>
@@ -2575,48 +2680,47 @@ function renderRecordDetail(){
 }
 
 function saveRecordInline(){
-  const errors=[];
-  const date=getDateTriple('ri-date');
-  const odo=parseFloat(document.getElementById('ri-odo').value)||0;
-  const desc=document.getElementById('ri-desc').value.trim();
-  const cat=document.getElementById('ri-cat').value;
-  const qty=parseFloat(document.getElementById('ri-qty').value);
-  const price=parseFloat(document.getElementById('ri-price').value)||0;
-  const note=document.getElementById('ri-note').value.trim();
-  if(!date)errors.push(t('date')+': neplatné nebo neúpolné datum');
-  if(!desc)errors.push(t('desc')+': '+t('required_field'));
-  if(!cat)errors.push(t('cat')+': '+(state.lang==='cs'?'vyberte kategorii':'please select a category'));
-  if(isNaN(qty)||qty<=0)errors.push(t('qty')+': '+t('required_field'));
-  if(errors.length){document.getElementById('ri-errors').innerHTML=errors.map(e=>`<div class="form-error">${e}</div>`).join('');return;}
-  const id=state.selectedRecordId;
-  const idx=state.records.findIndex(r=>r.id===id);
-  if(idx<0) return;
-  state.records[idx]={...state.records[idx],date,odo,desc,cat,qty,price,note,updatedAt:new Date().toISOString()};
-  saveData();
+  const record=state.records.find(item=>item.id===state.selectedRecordId);
+  if(!record) return;
+  const values=readRecordForm('ri',record.carId,'ri-errors');
+  if(!values||!commitRecord(record.id,values)) return;
   showToast(t('save'),'success');
-  renderRecords(); // re-renders list; calls renderRecordDetail() at end because selectedRecordId is still set
+  renderRecords();
 }
 
 // ─── FUEL PAGE ───────────────────────────────────────────────
 function renderFuelPage(){
+  const cs=state.lang==='cs';
   const el=document.getElementById('content');
   const car=getCar(state.currentCarId);
   if(!car){el.innerHTML=`<div class="empty"><div class="empty-icon">— —</div><p>${t('no_car')}</p></div>`;return;}
 
-  let fuels=[...getCarFuels(car.id)];
+  const allFuels=getCarFuels(car.id);
+  let fuels=[...allFuels];
   if(state.fuelSearch){const q=state.fuelSearch.toLowerCase();fuels=fuels.filter(f=>fuelTypeLabel(f.fuelTypeId).toLowerCase().includes(q)||(f.note||'').toLowerCase().includes(q));}
   fuels.sort((a,b)=>{
     let av=a[state.fuelSortField],bv=b[state.fuelSortField];
-    if(state.fuelSortField==='ppl'&&a.liters>0&&b.liters>0){av=a.cost/a.liters;bv=b.cost/b.liters;}
+    if(['liters','ppl'].includes(state.fuelSortField)){
+      const unitOrder=FUEL_UNITS.indexOf(fuelUnit(a))-FUEL_UNITS.indexOf(fuelUnit(b));
+      if(unitOrder) return unitOrder;
+      if(state.fuelSortField==='ppl'){
+        av=a.liters>0&&a.cost!=null?a.cost/a.liters:null;
+        bv=b.liters>0&&b.cost!=null?b.cost/b.liters:null;
+        if(av===null||bv===null) return Number(av===null)-Number(bv===null);
+      }
+    }
     if(av<bv)return-state.fuelSortDir;if(av>bv)return state.fuelSortDir;return 0;
   });
 
-  // Consumption — shared helper (same calculation as Analytics)
-  const consumptions=calcConsumptions(car.id);
-  const avgC=avgConsumptionVal(car.id);
-  const totalLiters=getTotalLiters(car.id);
+  const consumption=consumptionByUnit([car]);
+  const measurements=[...consumption.values()].flat();
+  const byRefuelId=new Map(measurements.map(segment=>[segment.id,segment]));
+  const quantities=fuelQuantities(allFuels);
   const totalFuelCost=getTotalFuelCost(car.id);
-  const ppl=totalLiters>0?totalFuelCost/totalLiters:0;
+  const isElectric=quantities.length===1?quantities[0].unit==='kWh':!quantities.length&&car.fuelType==='electric';
+  const mixedUnits=quantities.length>1;
+  const amountLabel=mixedUnits?(cs?'Množství':'Quantity'):isElectric?(cs?'Energie (kWh)':'Energy (kWh)'):t('liters');
+  const priceLabel=mixedUnits?(cs?'Cena za jednotku':'Price per unit'):isElectric?(cs?'Cena za kWh':'Price per kWh'):t('price_per_liter');
 
   const total=fuels.length;const pages=Math.ceil(total/state.pageSize)||1;
   state.fuelPage=Math.min(state.fuelPage,pages);
@@ -2624,56 +2728,49 @@ function renderFuelPage(){
   const sa=f=>state.fuelSortField===f?(state.fuelSortDir>0?'↑':'↓'):'';
 
   el.innerHTML=`
-    <div class="fuel-stats">
-      <div class="stat-card green"><div class="stat-label">${t('total_fueled')}</div><div class="stat-value">${fmtNum(totalLiters,1)}</div><div class="stat-sub">litrů</div></div>
+    <div class="stats-grid record-stats">
+      <div class="stat-card green"><div class="stat-label">${t('total_fueled')}</div><div class="stat-value small">${formatFuelQuantities(quantities)}</div></div>
       <div class="stat-card yellow"><div class="stat-label">${t('total_fuel_cost')}</div><div class="stat-value small">${fmtMoney(totalFuelCost)}</div></div>
-      <div class="stat-card blue"><div class="stat-label">${t('price_per_liter')}</div><div class="stat-value small">${ppl>0?fmtNum(ppl,2)+' Kč/l':'—'}</div></div>
-      <div class="stat-card orange"><div class="stat-label">${t('avg_consumption')}</div><div class="stat-value small">${avgC>0?fmtNum(avgC,1)+' l/100km':'—'}</div><div class="stat-sub">${consumptions.length} ${state.lang==='cs'?'měření':'measurements'}</div></div>
+      <div class="stat-card blue"><div class="stat-label">${priceLabel}</div><div class="stat-value small">${formatFuelPrices(quantities)}</div></div>
+      <div class="stat-card orange"><div class="stat-label">${t('avg_consumption')}</div><div class="stat-value small">${formatConsumption(consumption)}</div><div class="stat-sub">${measurements.length} ${cs?'měření':'measurements'}</div></div>
     </div>
     <div class="table-wrap">
-      <div class="table-header">
-        <span class="table-header-title">${t('fuel_log')} <span style="color:var(--text3);font-size:.8rem;">(${total})</span></span>
-        <input class="search-input" placeholder="${t('search_placeholder')}" value="${esc(state.fuelSearch||'')}" data-oninput="setFuelSearch">
-        <button class="btn btn-fuel" data-action="openFuelModal" style="padding:5px 12px;" title="${state.lang==='cs'?'Přidat nové tankování':'Add new fuel entry'}">${state.lang==='cs'?'Nové tankování':'New fuel entry'}</button>
-      </div>
+      ${renderHistoryHeader({
+        title:t('fuel_log'),total,search:state.fuelSearch,kind:'fuel',
+        addLabel:allFuels.length?(cs?'Nové tankování':'New fuel entry'):(cs?'Přidat první tankování':'Add first fuel entry'),
+      })}
       <div class="table-scroll"><table><thead><tr>
         <th data-action="fuelSortBy" data-col="date">${t('date')} ${sa('date')}</th>
         <th data-action="fuelSortBy" data-col="odo">${t('odo')} ${sa('odo')}</th>
         <th>${t('fuel_type')}</th>
-        <th class="td-right" data-action="fuelSortBy" data-col="liters">${t('liters')} ${sa('liters')}</th>
+        <th class="td-right" data-action="fuelSortBy" data-col="liters">${amountLabel} ${sa('liters')}</th>
         <th class="td-right" data-action="fuelSortBy" data-col="cost">${t('total_price')} ${sa('cost')}</th>
-        <th class="td-right" data-action="fuelSortBy" data-col="ppl">${t('price_per_liter')} ${sa('ppl')}</th>
-        <th>${t('full_tank')}</th>
+        <th class="td-right" data-action="fuelSortBy" data-col="ppl">${priceLabel} ${sa('ppl')}</th>
+        <th>${isElectric?(cs?'Plné nabití':'Full charge'):mixedUnits?(cs?'Plná nádrž / nabití':'Full tank / charge'):t('full_tank')}</th>
         <th>${t('consumption')}</th>
         <th></th>
       </tr></thead><tbody>
       ${paged.length?paged.map(f=>{
-        const ppl=f.liters>0?f.cost/f.liters:0;
-        const cons=consumptions.find(c=>c.odo===f.odo);
+        const unit=fuelUnit(f);
+        const ppl=f.liters>0&&f.cost!=null?f.cost/f.liters:null;
+        const cons=byRefuelId.get(f.id);
         const fid=safeId(f.id);
         return`<tr>
           <td class="td-mono td-muted">${fmtDate(f.date)}</td>
           <td class="td-mono td-muted">${fmtNum(f.odo)}</td>
           <td><span class="fuel-badge">${esc(fuelTypeLabel(f.fuelTypeId))}</span></td>
-          <td class="td-right td-mono">${fmtNum(f.liters,2)} l</td>
+          <td class="td-right td-mono">${f.liters>0?fmtNum(f.liters,2)+' '+unit:'—'}</td>
           <td class="td-right td-mono">${fmtMoney(f.cost)}</td>
-          <td class="td-right td-mono">${ppl>0?fmtNum(ppl,2)+' Kč/l':'—'}</td>
+          <td class="td-right td-mono">${ppl!==null?fmtNum(ppl,2)+' Kč/'+unit:'—'}</td>
           <td>${f.fullTank?'<span class="full-tank-dot"></span>':'<span class="partial-tank-dot"></span>'}</td>
-          <td class="td-mono" style="color:${cons?'var(--text2)':'var(--text3)'}">${cons?fmtNum(cons.val,1)+' l/100km':'—'}</td>
+          <td class="td-mono" style="color:${cons?'var(--text2)':'var(--text3)'}">${cons?fmtNum(cons.val,1)+' '+unit+'/100 km':'—'}</td>
           <td><div class="row-actions">
-            <button class="row-btn" data-action="openFuelModal" data-id="${fid}" title="${state.lang==='cs'?'Upravit tankování':'Edit fuel entry'}"><span class="edit-icon">✏</span></button>
+            <button type="button" class="btn btn-ghost compact-action" data-action="openFuelModal" data-id="${fid}" aria-label="${state.lang==='cs'?'Upravit tankování':'Edit fuel entry'}">${state.lang==='cs'?'Upravit':'Edit'}</button>
             <button class="row-btn del" data-action="deleteFuel" data-id="${fid}" title="${state.lang==='cs'?'Smazat tankování':'Delete fuel entry'}">✕</button>
           </div></td>
-        </tr>`;}).join(''):`<tr><td colspan="9"><div style="text-align:center;padding:32px 20px;color:var(--text3)">
-          <div style="margin-bottom:12px">${t('no_records')}</div>
-          <button class="btn btn-fuel" data-action="openFuelModal">${cs?'Nahrát první tankování':'Add first fuel entry'}</button>
-        </div></td></tr>`}
+        </tr>`;}).join(''):renderHistoryEmpty(9,allFuels.length>0)}
       </tbody></table></div>
-      <div class="pagination"><span class="flex1">${total} ${state.lang==='cs'?'záznamů':'records'}</span>
-        <button class="page-btn" data-action="changeFuelPage" data-dir="-1" ${state.fuelPage<=1?'disabled':''}>‹</button>
-        <span>${state.fuelPage} / ${pages}</span>
-        <button class="page-btn" data-action="changeFuelPage" data-dir="1" ${state.fuelPage>=pages?'disabled':''}>›</button>
-      </div>
+      ${renderHistoryPagination(state.fuelPage,pages,'changeFuelPage')}
     </div>`;
 }
 function fuelSortBy(f){if(state.fuelSortField===f)state.fuelSortDir*=-1;else{state.fuelSortField=f;state.fuelSortDir=-1;}renderFuelPage();}
@@ -2699,8 +2796,8 @@ function renderAnalytics(){
   const canCompare=state.cars.length>=2;
   const tab=state.analyticsTab||'overview';
   const tabBarHtml=`<div class="analytics-tabs">
-    <button class="analytics-tab${tab==='overview'?' active':''}" data-action="setAnalyticsTab" data-tab="overview">${cs?'Přehled':'Overview'}</button>
-    ${canCompare?`<button class="analytics-tab${tab==='compare'?' active':''}" data-action="setAnalyticsTab" data-tab="compare">${cs?'Porovnání':'Compare'}</button>`:''}
+    <button type="button" class="analytics-tab${tab==='overview'?' active':''}" aria-pressed="${tab==='overview'}" data-action="setAnalyticsTab" data-tab="overview">${cs?'Přehled':'Overview'}</button>
+    ${canCompare?`<button type="button" class="analytics-tab${tab==='compare'?' active':''}" aria-pressed="${tab==='compare'}" data-action="setAnalyticsTab" data-tab="compare">${cs?'Porovnání':'Compare'}</button>`:''}
   </div>`;
 
   // Route to the correct content variant
@@ -2713,7 +2810,7 @@ function renderAnalytics(){
   const recs=selectedCars.flatMap(c=>getCarRecords(c.id));
   const fuels=selectedCars.flatMap(c=>getCarFuels(c.id));
   if(!recs.length&&!fuels.length){
-    el.innerHTML=tabBarHtml+`<div class="empty"><div class="empty-icon">— —</div><p>${t('no_records')}</p><div style="display:flex;gap:10px;justify-content:center;margin-top:16px;"><button class="btn btn-ghost" data-action="openRecordModal">${cs?'Přidat záznam':'Add record'}</button><button class="btn btn-fuel" data-action="openFuelModal">${cs?'Přidat tankování':'Add fuel entry'}</button></div></div>`;return;
+    el.innerHTML=tabBarHtml+`<div class="empty"><div class="empty-icon">— —</div><p>${t('no_records')}</p><div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:16px;"><button class="btn btn-ghost" data-action="openRecordModal">${cs?'Přidat záznam':'Add record'}</button><button class="btn btn-fuel" data-action="openFuelModal">${cs?'Přidat tankování':'Add fuel entry'}</button></div></div>`;return;
   }
 
   // Calculations — aggregated across the selected vehicles
@@ -2725,18 +2822,14 @@ function renderAnalytics(){
   // km — exact for a single car, summed for multiple
   const kmDriven=selectedCars.reduce((s,c)=>s+getKmDriven(c.id),0);
   const kmThisYear=selectedCars.reduce((s,c)=>s+getKmThisYear(c.id),0);
-  const totalLiters=selectedCars.reduce((s,c)=>s+getTotalLiters(c.id),0);
-  // Average price per litre
-  const avgPricePerLiter=totalLiters>0?fuelCost/totalLiters:0;
-  // Average consumption — exact full-tank method for a single car, weighted average for multiple
+  const quantities=fuelQuantities(fuels);
+  const consumption=consumptionByUnit(selectedCars);
   const singleCarId=(state.analyticsCarId&&state.analyticsCarId!=='__all__')?state.analyticsCarId:null;
-  const consumptions=singleCarId?calcConsumptions(singleCarId):[];
-  const avgC=weightedConsumption(singleCarId?consumptions:selectedCars.flatMap(c=>calcConsumptions(c.id)));
 
   // Monthly data
   // Monthly service (excluding vehicle purchase)
   const byMonthService={};
-  recs.filter(r=>r.cat!=='Nákup vozidla').forEach(r=>{if(!r.date)return;const m=r.date.slice(0,7);byMonthService[m]=(byMonthService[m]||0)+(r.qty||1)*(r.price||0);});
+  recs.filter(r=>!isPurchase(r)).forEach(r=>{if(!r.date)return;const m=r.date.slice(0,7);byMonthService[m]=(byMonthService[m]||0)+recordCost(r);});
   // Monthly fuel
   const byMonthFuel={};
   fuels.forEach(f=>{if(!f.date)return;const m=f.date.slice(0,7);byMonthFuel[m]=(byMonthFuel[m]||0)+(f.cost||0);});
@@ -2747,21 +2840,20 @@ function renderAnalytics(){
   });
 
   const months=Object.keys(byMonthAll).sort().slice(-12);
-  const maxMonth=Math.max(...months.map(m=>byMonthAll[m]),1);
   const visibleTotal=months.reduce((s,m)=>s+(byMonthAll[m]||0),0);
 
   // Unique months for averages
-  const allMonths=new Set([...Object.keys(byMonthService),...Object.keys(byMonthFuel)]);
-  const monthCount=allMonths.size||1;
-  const avgServicePerMonth=serviceCost/monthCount;
-  const avgFuelPerMonth=fuelCost/monthCount;
+  const monthCount=countRecordedMonths(recs,fuels);
+  const datedService=Object.values(byMonthService).reduce((sum,cost)=>sum+cost,0);
+  const datedFuel=Object.values(byMonthFuel).reduce((sum,cost)=>sum+cost,0);
+  const datedPurchase=recs.filter(r=>r.date&&isPurchase(r)).reduce((sum,r)=>sum+recordCost(r),0);
 
   // Categories (excluding vehicle purchase — shown separately)
-  const byCat={};
-  recs.filter(r=>r.cat!=='Nákup vozidla').forEach(r=>{const c=r.cat||'Ostatní';byCat[c]=(byCat[c]||0)+(r.qty||1)*(r.price||0);});
+  const byCat=Object.create(null);
+  recs.filter(r=>!isPurchase(r)).forEach(r=>{const c=normalizeCat(r.cat)||(cs?'Ostatní':'Other');byCat[c]=(byCat[c]||0)+recordCost(r);});
   if(fuels.length){const fk=cs?'Palivo':'Fuel';byCat[fk]=(byCat[fk]||0)+fuelCost;}
   const sortedCats=Object.entries(byCat).sort((a,b)=>b[1]-a[1]);
-  const maxCat=sortedCats[0]?.[1]||1;
+  const maxCat=sortedCats.reduce((max,[,value])=>Math.max(max,Math.abs(value)),0)||1;
 
   el.innerHTML=tabBarHtml+`
     <div class="two-col">
@@ -2770,7 +2862,7 @@ function renderAnalytics(){
         <div class="chart-wrap"><div class="cat-chart">
           ${sortedCats.map(([cat,val])=>`<div class="cat-row">
             <span class="cat-row-name" title="${esc(getCatDisplay(cat))}">${esc(getCatDisplay(cat))}</span>
-            <div class="cat-bar-wrap"><div class="cat-bar-fill" style="width:${(val/maxCat*100).toFixed(1)}%;background:${CAT_COLORS[cat]||'var(--blue)'}"></div></div>
+            <div class="cat-bar-wrap"><div class="cat-bar-fill" style="width:${(Math.abs(val)/maxCat*100).toFixed(1)}%;background:${CAT_COLORS[cat]||'var(--blue)'}"></div></div>
             <span class="cat-row-val">${fmtMoney(val)}</span>
           </div>`).join('')}
         </div></div>
@@ -2784,65 +2876,84 @@ function renderAnalytics(){
               <span class="bar-chart-leg"><span style="width:10px;height:10px;border-radius:2px;background:var(--accent);opacity:.85;display:inline-block"></span>${cs?'Palivo':'Fuel'}</span>
               <span class="bar-chart-leg"><span style="width:16px;border-top:1.5px dashed var(--accent);opacity:.5;display:inline-block"></span>${cs?'Průměr':'Avg'}</span>
             </div>
-            <span class="bar-chart-total">${cs?'Servis+palivo (12m)':'Service+fuel (12m)'}: ${fmtMoney(visibleTotal)}</span>
+            <span class="bar-chart-total">${cs?'Zobrazené měsíce':'Displayed months'}: ${fmtMoney(visibleTotal)}</span>
           </div>
           ${(()=>{
             if(!months.length) return '<div style="padding:32px;text-align:center;color:var(--text3)">'+t('no_records')+'</div>';
 
-            // Auto-scale: nice round ceiling
-            const niceMax=(v)=>{
-              if(v<=0) return 1000;
-              const mag=Math.pow(10,Math.floor(Math.log10(v)));
-              const steps=[1,2,2.5,5,10];
-              for(const s of steps){ const c=Math.ceil(v/(mag*s))*mag*s; if(c/v>=1.0&&c/v<=1.6) return c; }
-              return Math.ceil(v/mag)*mag;
-            };
-            const chartMax=niceMax(maxMonth);
-            const tickCount=4;
-            const ticks=Array.from({length:tickCount+1},(_,i)=>Math.round(chartMax/tickCount*i));
-            const fmtTick=v=>v>=1000?(v/1000).toFixed(v%1000===0?0:1)+'k':String(v);
+            const series=months.map(month=>[byMonthService[month]||0,byMonthFuel[month]||0]);
+            const high=Math.max(0,...series.map(values=>values.reduce((sum,v)=>sum+Math.max(0,v),0)));
+            const low=Math.min(0,...series.map(values=>values.reduce((sum,v)=>sum+Math.min(0,v),0)));
+            const roughStep=(high-low||1000)/4;
+            const magnitude=10**Math.floor(Math.log10(roughStep));
+            const step=[1,2,2.5,5,10].map(v=>v*magnitude).find(v=>v>=roughStep);
+            const firstTick=Math.floor(low/step);
+            const lastTick=high===low?4:Math.ceil(high/step);
+            const ticks=Array.from({length:lastTick-firstTick+1},(_,i)=>(lastTick-i)*step);
+            const range=(lastTick-firstTick)*step;
+            const zero=-firstTick*step/range*100;
+            const percent=value=>value/range*100;
+            const fmtTick=v=>Math.abs(v)>=1000?(v/1000).toFixed(v%1000===0?0:1)+'k':fmtNum(v,Number.isInteger(v)?0:2);
 
-            // Average (excl purchase)
-            const avgPerMonth=monthCount>0?Math.round((serviceCost+fuelCost)/monthCount):0;
-            // Scale avgPct for absolute positioning in 150px container vs 128px grid area
-            const avgPct=(avgPerMonth/chartMax*(150-22)/150*100).toFixed(1);
+            const avgPerMonth=visibleTotal/months.length;
+            const avgPct=(zero+percent(avgPerMonth)).toFixed(3);
+            const selectedMonth=months.at(-1);
+            const monthLabel=month=>diaryMonthLabel(month);
 
-            const gridHtml=ticks.slice(1).reverse().map(()=>'<div class="bar-chart-gridline"></div>').join('');
-            const yHtml=ticks.slice().reverse().map(v=>'<div class="bar-chart-ylabel">'+fmtTick(v)+'</div>').join('');
+            const gridHtml=ticks.map(value=>`<div class="bar-chart-gridline${value===0?' bar-chart-zero':''}"></div>`).join('');
+            const yHtml=ticks.map(v=>'<div class="bar-chart-ylabel">'+fmtTick(v)+'</div>').join('');
 
             const barsHtml=months.map(m=>{
               const sv=byMonthService[m]||0;
               const fv=byMonthFuel[m]||0;
               const tot=byMonthAll[m]||0;
-              const barPct=(tot/chartMax*100).toFixed(1);
-              const sPct=tot>0?(sv/tot*100).toFixed(1):0;
-              const fPct=tot>0?(fv/tot*100).toFixed(1):0;
-              const monthRecs=recs.filter(r=>r.date?.slice(0,7)===m&&r.cat!=='Nákup vozidla');
-              const topItems=[...monthRecs].sort((a,b)=>(b.qty||1)*(b.price||0)-(a.qty||1)*(a.price||0)).slice(0,3);
-              const itemLines=topItems.map(r=>'&nbsp;· '+esc(r.desc.length>24?r.desc.slice(0,24)+'…':r.desc)+': '+fmtMoney((r.qty||1)*(r.price||0))).join('<br>');
-              const tip='<strong>'+m.slice(5,7)+'/'+m.slice(0,4)+':&nbsp;'+fmtMoney(tot)+'</strong><br>'
-                +(sv>0?'<span style="color:var(--red)">'+(cs?'Servis':'Service')+': '+fmtMoney(sv)+'</span><br>'+(itemLines?itemLines+'<br>':''):'')
-                +(fv>0?'<span style="color:var(--accent)">'+(cs?'Palivo':'Fuel')+': '+fmtMoney(fv)+'</span>':'');
-              return '<div class="bar-col" data-action="toggleChartTooltip">'
-                +'<div class="bar-tooltip">'+tip+'</div>'
-                +'<div class="bar-stack" style="height:'+barPct+'%;width:100%">'
-                +(sv>0?'<div class="bar-segment" style="height:'+sPct+'%;background:var(--red);opacity:.82"></div>':'')
-                +(fv>0?'<div class="bar-segment" style="height:'+fPct+'%;background:var(--accent);opacity:.85"></div>':'')
-                +'</div>'
-                +'<span class="bar-label">'+m.slice(5,7)+'/'+m.slice(2,4)+'</span>'
-                +'</div>';
+              const barPart=(value,offset,kind)=>{
+                if(value===0) return '';
+                const bottom=zero+percent(offset+Math.min(0,value));
+                return `<span class="bar-segment bar-${kind}" style="bottom:${bottom.toFixed(3)}%;height:${percent(Math.abs(value)).toFixed(3)}%"></span>`;
+              };
+              const serviceOffset=Math.sign(sv)===Math.sign(fv)?fv:0;
+              return `<button type="button" class="bar-col" data-action="selectAnalyticsMonth" data-month="${m}"
+                aria-label="${esc(monthLabel(m)+': '+fmtMoney(tot))}" aria-pressed="${m===selectedMonth}"
+                aria-controls="analytics-month-details">
+                <span class="bar-stack" aria-hidden="true">
+                  ${barPart(fv,0,'fuel')}${barPart(sv,serviceOffset,'service')}
+                </span>
+                <span class="bar-label">${m.slice(5,7)}/${m.slice(2,4)}</span>
+              </button>`;
             }).join('');
 
-            return '<div class="bar-chart-outer">'
-              +'<div class="bar-chart-yaxis">'+yHtml+'</div>'
-              +'<div class="bar-chart-inner">'
-              +'<div class="bar-chart-gridlines">'+gridHtml+'</div>'
-              +'<div class="bar-chart-avgline" style="bottom:calc(22px + '+avgPct+'%)">'
-              +'<span class="bar-chart-avglabel">⌀&nbsp;'+fmtTick(avgPerMonth)+(cs?'/m':'/mo')+'</span>'
-              +'</div>'
-              +'<div class="bar-chart">'+barsHtml+'</div>'
-              +'</div>'
-              +'</div>';
+            const monthlyDetails=months.map(month=>{
+              const service=byMonthService[month]||0;
+              const fuel=byMonthFuel[month]||0;
+              const topItems=recs.filter(record=>record.date?.slice(0,7)===month&&!isPurchase(record))
+                .sort((a,b)=>recordCost(b)-recordCost(a)).slice(0,3);
+              return `<div data-month-detail="${month}" ${month!==selectedMonth?'hidden':''}>
+                <div class="chart-month-total"><strong>${esc(monthLabel(month))}</strong><strong>${fmtMoney(service+fuel)}</strong></div>
+                <div class="chart-month-breakdown">
+                  <span>${cs?'Servis':'Service'} <strong>${fmtMoney(service)}</strong></span>
+                  <span>${cs?'Palivo':'Fuel'} <strong>${fmtMoney(fuel)}</strong></span>
+                </div>
+                ${topItems.length?`<ul class="chart-month-items">${topItems.map(item=>`
+                  <li><span>${esc(item.desc)}</span><strong>${fmtMoney(recordCost(item))}</strong></li>`).join('')}</ul>`:''}
+              </div>`;
+            }).join('');
+
+            return `<div class="bar-chart-outer">
+              <div class="bar-chart-yaxis" aria-hidden="true">${yHtml}</div>
+              <div class="bar-chart-scroll" tabindex="0" role="group" aria-label="${cs?'Výdaje podle měsíce':'Expenses by month'}">
+                <div class="bar-chart-inner" style="--month-count:${months.length}">
+                  <div class="bar-chart-gridlines" aria-hidden="true">${gridHtml}</div>
+                  <div class="bar-chart-plot" aria-hidden="true">
+                    <div class="bar-chart-avgline" style="bottom:${avgPct}%">
+                      <span class="bar-chart-avglabel">⌀ ${fmtTick(Math.round(avgPerMonth))}${cs?'/m':'/mo'}</span>
+                    </div>
+                  </div>
+                  <div class="bar-chart">${barsHtml}</div>
+                </div>
+              </div>
+            </div>
+            <div class="chart-month-details" id="analytics-month-details" aria-live="polite">${monthlyDetails}</div>`;
           })()}
         </div>
       </div>
@@ -2872,7 +2983,7 @@ function renderAnalytics(){
       </div>
       <div class="stat-card" style="border-top:2px solid var(--amber)" title="${cs?'Průměrný roční nájezd: celkem ujeto ÷ počet let (aktivní měsíce ÷ 12)':'Average annual mileage: total km ÷ years (active months ÷ 12)'}">
         <div class="stat-label">${cs?'Průměr km / rok':'Avg km / year'}</div>
-        <div class="stat-value small">${fmtNum(monthCount>0?Math.round(kmDriven/(monthCount/12)):0)}</div>
+        <div class="stat-value small">${monthCount?fmtNum(Math.round(kmDriven/(monthCount/12))):'—'}</div>
         <div class="stat-sub">km</div>
       </div>
     </div>
@@ -2892,12 +3003,12 @@ function renderAnalytics(){
 
       <div class="stat-card green" title="${cs?'Cena za ujetý km bez nákupu vozidla: (servis + palivo) ÷ km':'Cost per driven km excl. vehicle purchase: (service + fuel) ÷ km'}">
         <div class="stat-label">${t('cost_per_km')}</div>
-        <div class="stat-value small">${fmtMoney(kmDriven>0?totalWithoutPurchase/kmDriven:0)}</div>
+        <div class="stat-value small">${kmDriven>0?fmtMoney(totalWithoutPurchase/kmDriven):'—'}</div>
         <div class="stat-sub">${fmtNum(kmDriven)} km${singleCarId?` · ${cs?'bez nákupu':'excl. purchase'}`:` · ${cs?'suma km':'total km'}`}</div>
       </div>
-      <div class="stat-card blue" title="${cs?'Průměrné celkové výdaje (servis + palivo + nákup) za kalendářní měsíc':'Average total expenses (service + fuel + purchase) per calendar month'}">
+      <div class="stat-card blue" title="${cs?'Průměrné celkové výdaje (servis + palivo + nákup) za měsíc se záznamem':'Average total expenses (service + fuel + purchase) per month with a record'}">
         <div class="stat-label">${cs?'Průměr / měsíc':'Avg / month'}</div>
-        <div class="stat-value small">${fmtMoney(monthCount?total/monthCount:0)}</div>
+        <div class="stat-value small">${monthCount?fmtMoney((datedService+datedFuel+datedPurchase)/monthCount):'—'}</div>
         <div class="stat-sub">${cs?'Vč. nákupu vozidla':'Incl. vehicle purchase'}</div>
       </div>
     </div>
@@ -2909,14 +3020,14 @@ function renderAnalytics(){
         <div class="stat-value small">${fmtMoney(serviceCost)}</div>
         <div class="stat-sub">${cs?'Bez nákupu a paliva':'Excl. purchase & fuel'}</div>
       </div>
-      <div class="stat-card" style="border-top:2px solid var(--blue)" title="${cs?'Průměrné náklady na servis (bez nákupu vozidla a paliva) za kalendářní měsíc':'Average service costs per calendar month'}">
+      <div class="stat-card" style="border-top:2px solid var(--blue)" title="${cs?'Průměrné náklady na servis (bez nákupu vozidla a paliva) za měsíc se záznamem':'Average service costs per month with a record'}">
         <div class="stat-label">${cs?'Servis / měsíc':'Service / month'}</div>
-        <div class="stat-value small">${fmtMoney(avgServicePerMonth)}</div>
+        <div class="stat-value small">${monthCount?fmtMoney(datedService/monthCount):'—'}</div>
         <div class="stat-sub">${cs?'Průměr bez paliva':'Avg excl. fuel'}</div>
       </div>
       <div class="stat-card" style="border-top:2px solid var(--red)" title="${cs?'Náklady na servis vztažené na ujetý km: servis ÷ km':'Service cost per driven km: service ÷ km'}">
         <div class="stat-label">${cs?'Servis za km':'Service cost/km'}</div>
-        <div class="stat-value small">${fmtMoney(kmDriven>0?serviceCost/kmDriven:0)}</div>
+        <div class="stat-value small">${kmDriven>0?fmtMoney(serviceCost/kmDriven):'—'}</div>
         <div class="stat-sub">${cs?'Servis ÷ km':'Service ÷ km'}</div>
       </div>
     </div>
@@ -2926,31 +3037,171 @@ function renderAnalytics(){
       <div class="stat-card" style="border-top:2px solid var(--accent)" title="${cs?'Celkové náklady na palivo':'Total fuel costs'}">
         <div class="stat-label">${cs?'Celkem palivo':'Total fuel'}</div>
         <div class="stat-value small">${fmtMoney(fuelCost)}</div>
-        <div class="stat-sub">${fmtNum(totalLiters,0)} l ${cs?'celkem':'total'}</div>
+        <div class="stat-sub">${formatFuelQuantities(quantities)}</div>
       </div>
-      <div class="stat-card" style="border-top:2px solid var(--accent)" title="${cs?'Průměrné náklady na palivo za kalendářní měsíc':'Average fuel costs per calendar month'}">
+      <div class="stat-card" style="border-top:2px solid var(--accent)" title="${cs?'Průměrné náklady na palivo za měsíc se záznamem':'Average fuel costs per month with a record'}">
         <div class="stat-label">${cs?'Palivo / měsíc':'Fuel / month'}</div>
-        <div class="stat-value small">${fmtMoney(avgFuelPerMonth)}</div>
+        <div class="stat-value small">${monthCount?fmtMoney(datedFuel/monthCount):'—'}</div>
         <div class="stat-sub">${cs?'Průměr za tankování':'Avg fuel spend'}</div>
       </div>
       <div class="stat-card" style="border-top:2px solid var(--green)" title="${cs?'Cena za km pouze z nákladů na palivo — palivo ÷ ujetých km':'Fuel-only cost per km — total fuel spend ÷ driven km'}">
         <div class="stat-label">${cs?'Cena za km (palivo)':'Fuel cost/km'}</div>
-        <div class="stat-value small">${fmtMoney(kmDriven>0?fuelCost/kmDriven:0)}</div>
+        <div class="stat-value small">${kmDriven>0?fmtMoney(fuelCost/kmDriven):'—'}</div>
         <div class="stat-sub">${cs?'Pouze palivo':'Fuel only'}</div>
       </div>
-      <div class="stat-card orange" title="${singleCarId?(cs?'Průměrná spotřeba vypočtená z plných natankování (metoda plné nádrže)':'Average consumption calculated from full fill-ups (full tank method)'):(cs?'Vážený průměr spotřeby: celkem litrů ÷ celkem km přes vybraná vozidla':'Weighted avg consumption: total litres ÷ total km across selected vehicles')}">
-        <div class="stat-label">${t('avg_consumption')}</div>
-        <div class="stat-value small">${avgC>0?fmtNum(avgC,1)+' l/100km':'—'}</div>
-        <div class="stat-sub">${singleCarId?fuels.length+' '+(cs?'záznamů tankování':'fuel entries'):fmtNum(totalLiters,0)+' l / '+fmtNum(kmDriven)+' km'}</div>
-      </div>
-      ${avgPricePerLiter>0?`<div class="stat-card" style="border-top:2px solid var(--green)" title="${cs?'Průměrná cena za litr: celkové náklady na palivo ÷ celkový počet litrů':'Average price per litre: total fuel spend ÷ total litres'}">
-        <div class="stat-label">${cs?'Cena za litr':'Price / litre'}</div>
-        <div class="stat-value small">${fmtNum(avgPricePerLiter,2)} Kč/l</div>
-        <div class="stat-sub">${fmtNum(totalLiters,0)} l ${cs?'celkem':'total'}</div>
+      ${quantities.some(fuel=>fuel.price!==null)?`<div class="stat-card" style="border-top:2px solid var(--green)">
+        <div class="stat-label">${cs?'Průměrná jednotková cena':'Average unit price'}</div>
+        <div class="stat-value small">${formatFuelPrices(quantities)}</div>
       </div>`:''}
+      ${renderConsumptionCard(consumption,selectedCars.length===1?selectedCars[0]:null)}
+      ${selectedCars.length===1?`<section class="chart-wrap consumption-trend" id="consumption-trend"
+        aria-label="${cs?'Trend spotřeby':'Consumption trend'}" hidden></section>`:''}
     </div>`;
-  // Smart tooltip positioning — runs after DOM is painted
-  requestAnimationFrame(positionChartTooltips);
+}
+
+function renderConsumptionCard(consumption,car){
+  const cs=state.lang==='cs';
+  const label=t('avg_consumption');
+  const value=formatConsumption(consumption);
+  const count=[...consumption.values()].reduce((total,segments)=>total+segments.length,0);
+  const measurements=count+' '+(cs?'měření':'measurements');
+  if(!car){
+    return `<div class="stat-card orange" title="${cs?'Vážená spotřeba podle ujetých kilometrů mezi plnými natankováními nebo nabitími':'Distance-weighted consumption between full refuels or charges'}">
+      <div class="stat-label">${label}</div><div class="stat-value small">${value}</div>
+      <div class="stat-sub">${measurements}</div>
+    </div>`;
+  }
+  const action=cs?'Trend spotřeby':'Consumption trend';
+  return `<button type="button" class="stat-card orange consumption-toggle" data-action="toggleConsumptionTrend"
+    data-id="${safeId(car.id)}" aria-controls="consumption-trend" aria-expanded="false"
+    aria-label="${esc(label+', '+value+', '+action)}" title="${action}">
+    <span class="stat-label">${label}</span><span class="stat-value small">${value}</span>
+    <span class="stat-sub">${measurements}</span><span class="consumption-corner" aria-hidden="true"></span>
+  </button>`;
+}
+
+function consumptionTrendPoints(segments){
+  return segments.filter(segment=>segment.date)
+    .map(segment=>({...segment,time:Date.parse(segment.date+'T00:00:00Z')}))
+    .filter(point=>Number.isFinite(point.time))
+    .sort((a,b)=>a.time-b.time||a.odo-b.odo)
+    .map((point,index,points)=>({
+      ...point,trend:index<4?null:weightedConsumption(points.slice(index-4,index+1)),
+    }));
+}
+
+function renderConsumptionPlot(points,unit,cs){
+  const latest=points.length-1;
+  const firstTime=points[0].time;
+  const span=points[latest].time-firstTime;
+  const x=time=>span?(time-firstTime)/span*100:50;
+  let min=points[0].val;
+  let max=min;
+  for(const point of points){
+    min=Math.min(min,point.val);
+    max=Math.max(max,point.val);
+  }
+  const step=Math.max(.2,Math.ceil((max-min)/4*10)/10);
+  const low=Math.max(0,Math.floor(min/step)*step-(max===min?step:0));
+  const high=Math.ceil(max/step)*step+(max===min?step:0);
+  const y=value=>100-(value-low)/(high-low)*100;
+  const tickCount=Math.round((high-low)/step);
+  const axis=Array.from({length:tickCount+1},(_,i)=>{
+    const value=low+i*step;
+    return `<div class="trend-gridline" aria-hidden="true" style="top:${y(value).toFixed(3)}%"><span>${fmtNum(value,1)}</span></div>`;
+  }).join('');
+  const days=span/86400000;
+  const shortSpan=days<180;
+  const dateLabelCount=Math.min(days+1,shortSpan?3:5);
+  const dates=Array.from({length:dateLabelCount},(_,i)=>{
+    const fraction=span?i/(dateLabelCount-1):0;
+    const date=new Date(firstTime+span*fraction).toISOString().slice(0,10);
+    const label=shortSpan?fmtDate(date):date.slice(5,7)+'/'+date.slice(0,4);
+    return `<span style="left:${x(firstTime+span*fraction)}%">${label}</span>`;
+  }).join('');
+  const trend=points.filter(point=>point.trend!==null);
+  const path=trend.map(point=>`${x(point.time).toFixed(3)},${y(point.trend).toFixed(3)}`).join(' ');
+  const line=trend.length>1?`<svg class="trend-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <polyline points="${path}" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke" />
+  </svg>`:trend.length===1?`<span class="trend-first" aria-hidden="true" style="left:${x(trend[0].time)}%;top:${y(trend[0].trend)}%"></span>`:'';
+  const rate=value=>fmtNum(value,1)+' '+unit+'/100 km';
+  const summaries=points.map(point=>{
+    const date=point.startDate&&point.startDate!==point.date?fmtDate(point.startDate)+' – '+fmtDate(point.date):fmtDate(point.date);
+    const input=fmtNum(point.liters,2)+' '+unit+' / '+fmtNum(point.kmDiff)+' km';
+    return date+' · '+rate(point.val)+' · '+input+(point.trend===null?'':' · '+'Trend '+rate(point.trend));
+  });
+  const pointButtons=points.map((point,i)=>`<button type="button" class="trend-point" data-action="selectConsumptionPoint"
+    data-detail="${esc(summaries[i])}" aria-label="${esc(summaries[i])}" aria-pressed="${i===latest}"
+    style="left:${x(point.time).toFixed(3)}%;top:${y(point.val).toFixed(3)}%"></button>`).join('');
+  const unitTitle=unit+'/100 km';
+  return `<section class="consumption-series">
+    <div class="trend-legend">
+      <strong>${unitTitle}</strong>
+      <span class="trend-key trend-key-point">${cs?'Měření':'Measurements'}</span>
+      ${trend.length?'<span class="trend-key trend-key-line">'+(cs?'Trend · posledních 5 měření':'Trend · last 5 measurements')+'</span>':
+        '<span>'+(cs?'Trend od 5 měření':'Trend from 5 measurements')+'</span>'}
+    </div>
+    <div class="trend-scroll" tabindex="0" role="group" aria-label="${cs?'Graf spotřeby':'Consumption chart'} (${unitTitle})">
+      <div class="trend-chart" style="--trend-width:${Math.max(300,Math.min(1800,points.length*22))}px">
+        <div class="trend-plot">${axis}${line}${pointButtons}</div>
+        <div class="trend-dates" aria-hidden="true">${dates}</div>
+      </div>
+    </div>
+    <div class="trend-selection">
+      <p class="trend-detail" aria-live="polite">${esc(summaries[latest])}</p>
+      ${latest>0?`<div class="trend-controls">
+        <button type="button" class="row-btn" data-action="stepConsumptionPoint" data-step="-1" aria-label="${cs?'Předchozí měření':'Previous measurement'}">‹</button>
+        <button type="button" class="row-btn" data-action="stepConsumptionPoint" data-step="1" aria-label="${cs?'Další měření':'Next measurement'}" aria-disabled="true">›</button>
+      </div>`:''}
+    </div>
+  </section>`;
+}
+
+function toggleConsumptionTrend(button){
+  const panel=document.getElementById('consumption-trend');
+  const open=button.getAttribute('aria-expanded')!=='true';
+  button.setAttribute('aria-expanded',String(open));
+  panel.hidden=!open;
+  if(!open) return;
+  if(!panel.childElementCount){
+    const cs=state.lang==='cs';
+    const plots=FUEL_UNITS.map(unit=>{
+      const points=consumptionTrendPoints(calcConsumptions(button.dataset.id,unit));
+      return points.length?renderConsumptionPlot(points,unit,cs):'';
+    }).join('');
+    panel.innerHTML=`<h3>${cs?'Trend spotřeby':'Consumption trend'}</h3>`+(plots||
+      `<p class="trend-empty">${cs?'Pro graf je potřeba alespoň jedno platné měření s datem.':'The chart needs at least one dated measurement.'}</p>`);
+    panel.querySelectorAll('.trend-scroll').forEach(scroll=>{scroll.scrollLeft=scroll.scrollWidth;});
+  }
+  panel.scrollIntoView({block:'nearest'});
+}
+
+function selectConsumptionPoint(point){
+  const series=point.closest('.consumption-series');
+  const previous=series.querySelector('.trend-point[aria-pressed="true"]');
+  previous.setAttribute('aria-pressed','false');
+  point.setAttribute('aria-pressed','true');
+  series.querySelector('.trend-detail').textContent=point.dataset.detail;
+  const controls=series.querySelectorAll('.trend-controls button');
+  if(controls.length){
+    controls[0].setAttribute('aria-disabled',String(!point.previousElementSibling?.matches('.trend-point')));
+    controls[1].setAttribute('aria-disabled',String(!point.nextElementSibling?.matches('.trend-point')));
+  }
+}
+
+function stepConsumptionPoint(button){
+  if(button.getAttribute('aria-disabled')==='true') return;
+  const series=button.closest('.consumption-series');
+  const current=series.querySelector('.trend-point[aria-pressed="true"]');
+  const next=button.dataset.step==='-1'?current.previousElementSibling:current.nextElementSibling;
+  if(!next?.matches('.trend-point')) return;
+  selectConsumptionPoint(next);
+  const scroll=series.querySelector('.trend-scroll');
+  const bounds=scroll.getBoundingClientRect();
+  const point=next.getBoundingClientRect();
+  if(point.left<bounds.left||point.right>bounds.right){
+    scroll.scrollLeft+=(point.left+point.right-bounds.left-bounds.right)/2;
+  }
 }
 
 // ─── ANALYTICS — VEHICLE COMPARISON ───────────────────────────
@@ -2982,34 +3233,30 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
     const svcCost=getServiceCost(car.id);
     const fuelCost=getTotalFuelCost(car.id);
     const totalCost=svcCost+fuelCost;
-    const liters=getTotalLiters(car.id);
-    const avgC=avgConsumptionVal(car.id);
+    const records=getCarRecords(car.id);
     const fuels=getCarFuels(car.id);
-    // Number of active months = unique YYYY-MM across all records and fuel entries
-    const allDates=[...getCarRecords(car.id).map(r=>r.date),...fuels.map(f=>f.date)].filter(Boolean);
-    const monthCount=new Set(allDates.map(d=>d.slice(0,7))).size||1;
-    // Mileage over the last 12 months
-    const _cutoff=new Date(); _cutoff.setFullYear(_cutoff.getFullYear()-1);
-    const _cutoffStr=_cutoff.toISOString().slice(0,10);
-    const _odoEntries=[
-      ...getCarRecords(car.id).filter(r=>r.odo&&r.date).map(r=>({date:r.date,odo:+r.odo})),
-      ...fuels.filter(f=>f.odo&&f.date).map(f=>({date:f.date,odo:+f.odo}))
-    ].sort((a,b)=>a.date.localeCompare(b.date));
-    const _maxOdoAll=_odoEntries.length?Math.max(..._odoEntries.map(e=>e.odo)):0;
-    const _before=_odoEntries.filter(e=>e.date<_cutoffStr);
-    const _odoAt12Start=_before.length?Math.max(..._before.map(e=>e.odo)):(getCar(car.id)?.startOdo||0);
-    const km12m=(_maxOdoAll>0&&_maxOdoAll>_odoAt12Start)?_maxOdoAll-_odoAt12Start:null;
+    const serviceRecords=records.some(r=>!isPurchase(r));
+    const hasOperatingCosts=serviceRecords||fuels.length>0;
+    const datedRecords=records.filter(r=>r.date&&!isPurchase(r));
+    const datedFuels=fuels.filter(f=>f.date);
+    const datedService=datedRecords.reduce((sum,r)=>sum+recordCost(r),0);
+    const datedFuel=datedFuels.reduce((sum,f)=>sum+(f.cost||0),0);
+    const monthCount=countRecordedMonths(records,fuels);
+    const consumption=consumptionByUnit([car]);
+    const quantities=fuelQuantities(fuels);
     return{
       car,
-      km:                km>0?km:null,
-      totalCost:         totalCost>0?totalCost:null,
-      costPerKm:         km>0&&totalCost>0?totalCost/km:null,
-      fuelCostPerKm:     km>0&&fuelCost>0?fuelCost/km:null,
-      avgConsumption:    avgC>0?avgC:null,
-      avgCostPerMonth:   totalCost>0?totalCost/monthCount:null,
-      avgServicePerMonth: svcCost>0?svcCost/monthCount:null,
-      avgPricePerLiter:  liters>0&&fuelCost>0?fuelCost/liters:null,
-      km12m,
+      km:                 km>0?km:null,
+      totalCost:          hasOperatingCosts?totalCost:null,
+      costPerKm:          km>0&&hasOperatingCosts?totalCost/km:null,
+      fuelCostPerKm:      km>0&&fuels.length?fuelCost/km:null,
+      avgConsumption:     weightedConsumption(consumption.get('l'))||null,
+      avgElectricUse:     weightedConsumption(consumption.get('kWh'))||null,
+      avgCostPerMonth:    monthCount&&(datedRecords.length||datedFuels.length)?(datedService+datedFuel)/monthCount:null,
+      avgServicePerMonth: monthCount&&datedRecords.length?datedService/monthCount:null,
+      avgPricePerLiter:   quantities.find(x=>x.unit==='l')?.price??null,
+      avgPricePerKwh:     quantities.find(x=>x.unit==='kWh')?.price??null,
+      km12m:              getKmLast12Months(car.id),
     };
   });
 
@@ -3030,18 +3277,19 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
 
     const maxVal=Math.max(...withData.map(s=>getValue(s)));
 
+    let rank=0;
+    const firstValue=getValue(withData[0]);
+    const lastValue=getValue(withData.at(-1));
     const rowsHtml=withData.map((s,i)=>{
       const val=getValue(s);
-      const barPct=maxVal>0?(val/maxVal*100).toFixed(1):0;
-      // Colour class: best = first, worst = last (only when ≥2 cars with data)
+      const barPct=maxVal>0?Math.max(0,val/maxVal*100).toFixed(1):0;
+      if(i===0||val!==getValue(withData[i-1])) rank=i+1;
       let cls='cmp-mid';
-      if(withData.length>=2){
-        if(i===0) cls='cmp-best';
-        else if(i===withData.length-1) cls='cmp-worst';
-      } else {
-        cls='cmp-best';
+      if(withData.length===1||firstValue!==lastValue){
+        if(val===firstValue) cls='cmp-best';
+        else if(val===lastValue) cls='cmp-worst';
       }
-      const rankLabel=i===0?'#1':`#${i+1}`;
+      const rankLabel='#'+rank;
       const plate=s.car.plate?`<span class="cmp-row-plate">${esc(s.car.plate)}</span>`:'';
       const carName=esc(`${s.car.make||''} ${s.car.model||''}`.trim()||s.car.id);
       return `<div class="cmp-row ${cls}">
@@ -3082,6 +3330,9 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
     buildRankingCard('Průměrná spotřeba','Avg. consumption',
       'nižší = lepší','lower = better',
       s=>s.avgConsumption, fmtConsumption, true),
+    buildRankingCard('Průměrná spotřeba elektřiny','Avg. electricity use',
+      'nižší = lepší','lower = better',
+      s=>s.avgElectricUse, v=>fmtNum(v,1)+' kWh/100 km', true),
     buildRankingCard('Cena za km (vše)','Cost per km (total)',
       'nižší = lepší · servis + palivo','lower = better · service + fuel',
       s=>s.costPerKm, fmtCzkKm, true),
@@ -3091,6 +3342,9 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
     buildRankingCard('Průměrná cena za litr','Avg. price per litre',
       'nižší = lepší','lower = better',
       s=>s.avgPricePerLiter, fmtLiter, true),
+    buildRankingCard('Průměrná cena za kWh','Avg. price per kWh',
+      'nižší = lepší','lower = better',
+      s=>s.avgPricePerKwh, v=>fmtNum(v,2)+' Kč/kWh', true),
     buildRankingCard('Celkové průměrné náklady / měsíc','Total avg. cost / month',
       '','',
       s=>s.avgCostPerMonth, fmtCzk, true),
@@ -3116,6 +3370,7 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
     {key:'costPerKm',  labelCs:'Kč/km (vše)',      labelEn:'Cost/km (all)',  fmt:fmtCzkKm,       lower:true},
     {key:'fuelCostPerKm',labelCs:'Kč/km (palivo)', labelEn:'Fuel cost/km',  fmt:fmtCzkKm,       lower:true},
     {key:'avgConsumption',labelCs:'l/100km',        labelEn:'l/100km',       fmt:fmtConsumption, lower:true},
+    ...(carStats.some(s=>s.avgElectricUse!==null)?[{key:'avgElectricUse',labelCs:'kWh/100 km',labelEn:'kWh/100 km',fmt:v=>fmtNum(v,1)+' kWh/100 km',lower:true}]:[]),
     {key:'avgCostPerMonth',labelCs:'Kč/měsíc',     labelEn:'Cost/month',    fmt:fmtCzk,         lower:true},
     {key:'avgServicePerMonth',labelCs:'Servis/měsíc', labelEn:'Service/month', fmt:fmtCzk,       lower:true},
   ];
@@ -3127,11 +3382,13 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
   });
 
   const _sk=_cmpTableSort.key, _sd=_cmpTableSort.dir;
-  const _arrow=k=>_sk===k?(_sd===1?' ▲':' ▼'):'';
-  const theadHtml='<tr>'
-    +`<th data-action="cmpTableSort" data-key="_name">${cs?'Vozidlo':'Vehicle'}${_arrow('_name')}</th>`
-    +tableCols.map(col=>`<th data-action="cmpTableSort" data-key="${col.key}">${cs?col.labelCs:col.labelEn}${_arrow(col.key)}</th>`).join('')
-    +'</tr>';
+  function sortHeading(key,label){
+    const sortState=key===_sk?` aria-sort="${_sd===1?'ascending':'descending'}"`:'';
+    return `<th scope="col"${sortState}><button type="button" class="cmp-sort"
+      data-action="cmpTableSort" data-key="${key}" id="compare-sort-${key}">${esc(label)}${key===_sk?`<span aria-hidden="true"> ${_sd===1?'↑':'↓'}</span>`:''}</button></th>`;
+  }
+  const theadHtml=`<tr>${sortHeading('_name',cs?'Vozidlo':'Vehicle')}
+    ${tableCols.map(col=>sortHeading(col.key,cs?col.labelCs:col.labelEn)).join('')}</tr>`;
 
   // Sort rows by the active column
   const sortedPool=_sk==null?[...comparePool]:[...comparePool].sort((a,b)=>{
@@ -3169,8 +3426,9 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
   }).join('');
 
   const tableHtml=`<div class="cmp-table-section">
-    <div class="section-title">${cs?'Tabulka porovnání':'Comparison table'}</div>
-    <div class="cmp-table-wrap">
+    <h2 class="section-title" id="comparison-heading">${cs?'Tabulka porovnání':'Comparison table'}</h2>
+    <p class="comparison-hint">${cs?'Další sloupce zobrazíte posunem do strany.':'Scroll sideways for more columns.'}</p>
+    <div class="cmp-table-wrap" tabindex="0" role="region" aria-labelledby="comparison-heading">
       <table class="cmp-table">
         <thead>${theadHtml}</thead>
         <tbody>${tbodyHtml}</tbody>
@@ -3185,35 +3443,14 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
     +tableHtml;
 }
 
-// Position bar tooltips so they never overflow the chart container
-function toggleChartTooltip(col){
-  const allCols=document.querySelectorAll('.bar-col');
-  const wasOpen=col.classList.contains('pinned');
-  // Close all
-  allCols.forEach(c=>c.classList.remove('pinned'));
-  // If it wasn't open, open just this one
-  if(!wasOpen) col.classList.add('pinned');
-}
-
-function positionChartTooltips(){
-  const chartInner=document.querySelector('.bar-chart-inner');
-  if(!chartInner) return;
-  const cols=chartInner.querySelectorAll('.bar-col');
-  const viewportW=window.innerWidth;
-  cols.forEach(col=>{
-    const tip=col.querySelector('.bar-tooltip');
-    if(!tip) return;
-    tip.style.visibility='hidden';
-    tip.style.display='block';
-    const tipW=tip.offsetWidth;
-    tip.style.display='';
-    tip.style.visibility='';
-    const cr=col.getBoundingClientRect();
-    const centerX=cr.left+cr.width/2;
-    tip.classList.remove('tip-left','tip-center','tip-right');
-    if(centerX-tipW/2 < 8) tip.classList.add('tip-left');
-    else if(centerX+tipW/2 > viewportW-8) tip.classList.add('tip-right');
-    else tip.classList.add('tip-center');
+function selectAnalyticsMonth(button){
+  const chart=button.closest('.chart-wrap');
+  const month=button.dataset.month;
+  chart.querySelectorAll('.bar-col').forEach(item=>{
+    item.setAttribute('aria-pressed',String(item===button));
+  });
+  chart.querySelectorAll('[data-month-detail]').forEach(detail=>{
+    detail.hidden=detail.dataset.monthDetail!==month;
   });
 }
 
@@ -3225,17 +3462,16 @@ function getAutoReminders(car){
   const today=new Date();today.setHours(0,0,0,0);
   const reminders=[];
 
-  function dateRem(name,isoDate,warnDays=30){
+  function dateRem(name,isoDate,warnDays=30,vignette=false){
     if(!isoDate) return;
-    const d=new Date(isoDate+'T12:00:00');
-    const diff=Math.round((d-today)/86400000);
+    const diff=vehicleDateDaysLeft(isoDate,today);
     const sc=diff<0?'due':diff<warnDays?'warn':'ok';
     const detail=diff<0
       ?`${Math.abs(diff)} ${t('days')} ${cs?'prošlé':'overdue'}`
       :`${diff} ${t('days')}`;
     reminders.push({id:'auto_'+name+'_'+car.id, carId:car.id, name,
       sc, st:diff<0?t('overdue'):diff<warnDays?t('due_soon'):t('ok'),
-      detail, meta:fmtDate(isoDate), auto:true});
+      detail, meta:fmtDate(isoDate), auto:true, vignette});
   }
 
   dateRem(cs?'STK':'MOT', car.stk, car.stkWarn||30);
@@ -3243,7 +3479,7 @@ function getAutoReminders(car){
   dateRem(cs?'Pojištění POV':'Liability ins.', car.pov, car.povWarn||30);
   dateRem(cs?'Havarijní pojištění':'Comprehensive ins.', car.insurance, car.insuranceWarn||30);
   dateRem(cs?'Asistenční služby':'Roadside assistance', car.assist, car.assistWarn||30);
-  dateRem(cs?'Dálniční známka':'Motorway vignette', car.vignette, car.vignetteWarn||30);
+  dateRem(cs?'Dálniční známka':'Motorway vignette', car.vignette, car.vignetteWarn||30, true);
 
   // Tyre swap — only if enabled in settings, car is drivable and not historic
   if(state.settings.tireReminders && isCarDriving(car) && car.classification!=='historic'){
@@ -3371,14 +3607,15 @@ function renderRemindersPage(){
     }
     const carName=getCar(rem.carId);
     const carLabel=carName?`${carName.make||''} ${carName.model||''}`.trim():'';
-    return`<div class="reminder-card ${sc}">
+    return`<div class="reminder-card ${sc}"${isAuto&&rem.vignette?` data-vignette-car="${safeId(rem.carId)}"`:''}>
       ${isAuto?`<div class="reminder-name">${esc(carLabel)}</div>`
               :`<div class="reminder-name">${esc(carLabel)}</div>`}
       <div class="reminder-val">${esc(rem.name)}</div>
       <div class="reminder-meta">${isAuto?esc(rem.meta):(rem.type==='km'?`${fmtNum(rem.lastDone||0)} + ${fmtNum(rem.interval||0)} km`:fmtDate(rem.date)+(rem.time?` ${esc(rem.time)}`:''))}</div>
       <div class="reminder-meta">${esc(detail)}</div>
       <div class="reminder-status ${sc}">${esc(st)}</div>
-      ${!isAuto?`<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:8px;">${(rem.notify!==false)?`<span class="rem-bell" title="${esc(t('notify_indicator_title'))}" style="font-size:1rem;line-height:1;opacity:${state.settings.notificationsEnabled?'1':'.35'};color:${state.settings.notificationsEnabled?'var(--accent)':'var(--text3)'};">🔔</span>`:''}<button class="row-btn del" data-action="deleteReminder" data-id="${safeId(rem.id)}" style="opacity:1;" title="${cs?'Smazat připomínku':'Delete reminder'}">✕</button></div>`:''}      
+      ${isAuto&&rem.vignette?`<div class="reminder-actions">${vignetteRemoveButton(rem.carId)}</div>`:''}
+      ${!isAuto?`<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:8px;">${(rem.notify!==false)?`<span class="reminder-meta" title="${esc(t('notify_indicator_title'))}">${state.settings.notificationsEnabled?(cs?'Oznámení zapnuta':'Notifications on'):(cs?'Oznámení vypnuta':'Notifications off')}</span>`:''}<button class="row-btn del" data-action="deleteReminder" data-id="${safeId(rem.id)}" style="opacity:1;" title="${cs?'Smazat připomínku':'Delete reminder'}">✕</button></div>`:''}      
     </div>`;
   }
 
@@ -3399,13 +3636,8 @@ function renderRemindersPage(){
     `;
   }
 
-  const suspendedCollapsed = state.remindersSuspendedCollapsed!==false; // default sbaleno
-
   el.innerHTML=`
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
-      <span class="section-title" style="margin:0;flex:1;min-width:160px;">${t('reminders_title')}</span>
-      <button class="btn btn-primary" data-action="openReminderModal">${t('add_reminder')}</button>
-    </div>
+    ${renderSectionHeader(t('reminders_title'),'openReminderModal',t('add_reminder'))}
 
     ${hasHistoric?`
       <div class="info-card" style="background:rgba(108,143,255,.08);border:1px solid rgba(108,143,255,.25);border-radius:10px;padding:10px 14px;margin-bottom:16px;color:var(--text2);font-size:.88rem;">
@@ -3416,14 +3648,10 @@ function renderRemindersPage(){
       ? renderRemindersFor(activeRC)
       : `<div class="empty" style="padding:28px 20px;"><div class="empty-icon">— —</div><p>${cs?'Žádná vozidla v provozu':'No vehicles in service'}</p></div>`}
 
-    ${suspendedRC.length?`
-      <div class="section-title section-collapse ${suspendedCollapsed?'collapsed':''}" data-action="toggleRemindersSuspended" style="cursor:pointer;margin-top:24px;display:flex;align-items:center;gap:8px;min-width:0;">
-        <span class="chevron" style="display:inline-block;transition:transform .2s;flex-shrink:0;${suspendedCollapsed?'':'transform:rotate(90deg)'}">▶</span>
-        <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${t('reminders_suspended_section')} (${suspendedRC.length})</span>
-      </div>
-      <div id="reminders-suspended-grid" style="${suspendedCollapsed?'display:none':''};opacity:.75">
-        ${renderRemindersFor(suspendedRC)}
-      </div>`:''}
+    ${suspendedRC.length?renderCollapsibleSection(
+      'reminders-suspended',t('reminders_suspended_section'),suspendedRC.length,
+      renderRemindersFor(suspendedRC),false
+    ):''}
   `;
 }
 
@@ -3483,12 +3711,12 @@ function renderServicePage(){
     let actions = '';
     if(j.status==='planned'){
       actions = `
-        <button class="btn btn-primary" data-action="setJobStatus" data-id="${safeId(j.id)}" data-status="in_progress">▶ ${t('mark_in_progress')}</button>
+        <button class="btn btn-primary" data-action="setJobStatus" data-id="${safeId(j.id)}" data-status="in_progress">${t('mark_in_progress')}</button>
         <button class="btn btn-ghost" data-action="openJobModal" data-id="${safeId(j.id)}">${cs?'Upravit':'Edit'}</button>
         <button class="btn btn-ghost" data-action="deleteJob" data-id="${safeId(j.id)}">${cs?'Smazat':'Delete'}</button>`;
     } else if(j.status==='in_progress'){
       actions = `
-        <button class="btn btn-primary" data-action="convertJobToRecord" data-id="${safeId(j.id)}">✓ ${t('mark_done')}</button>
+        <button class="btn btn-primary" data-action="convertJobToRecord" data-id="${safeId(j.id)}">${t('mark_done')}</button>
         <button class="btn btn-ghost" data-action="openJobModal" data-id="${safeId(j.id)}">${cs?'Upravit':'Edit'}</button>
         <button class="btn btn-ghost" data-action="setJobStatus" data-id="${safeId(j.id)}" data-status="cancelled">${cs?'Zrušit':'Cancel'}</button>`;
     } else if(j.status==='done' || j.status==='cancelled'){
@@ -3515,68 +3743,26 @@ function renderServicePage(){
     </div>`;
   }
 
-  function section(title, items, collapsed){
+  function section(id,title,items,initiallyOpen){
     if(!items.length) return '';
-    const id = 'job-sect-'+title.replace(/\s/g,'-');
-    return `<div class="section-title job-section-collapse ${collapsed?'collapsed':''}"
-              data-action="toggleJobSection" data-id="${id}">
-              <span class="chev">▼</span> ${esc(title)} <span style="color:var(--text3);font-weight:400">(${items.length})</span>
-            </div>
-            <div class="jobs-grid" id="${id}" ${collapsed?'style="display:none"':''}>
-              ${items.map(jobCard).join('')}
-            </div>`;
+    return renderCollapsibleSection(id,title,items.length,
+      `<div class="jobs-grid">${items.map(jobCard).join('')}</div>`,initiallyOpen);
   }
 
-  const noCars = state.cars.length===0;
-  const noServiceableCars = state.cars.filter(c=>!isCarArchived(c)).length===0;
-  const noJobs = state.jobs.length===0;
-
-  el.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
-      <span class="section-title" style="margin:0;flex:1;">${t('service_title')}</span>
-      <button class="btn btn-primary" data-action="openJobModal" ${noServiceableCars?'disabled':''} ${noServiceableCars?'title="'+esc(cs?'Žádné servisovatelné auto (všechna vyřazená)':'No serviceable vehicles (all decommissioned)')+'"':''}>+ ${t('new_job')}</button>
-    </div>
-
-    ${noCars
-      ? `<div class="empty"><div class="empty-icon">— —</div><p>${cs?'Nejdřív přidejte vozidlo':'Add a vehicle first'}</p></div>`
-      : noJobs
-        ? `<div class="empty"><div class="empty-icon">—</div><p>${t('no_jobs')}</p>
-             ${noServiceableCars?'':`<button class="btn btn-primary" data-action="openJobModal" style="margin-top:16px;">+ ${t('new_job')}</button>`}</div>`
-        : `${section(t('job_section_current'), inProgress, false)}
-           ${section(t('job_section_planned'), planned, false)}
-           ${section(t('job_section_done'), done, true)}
-           ${section(t('job_section_cancelled'), cancelled, true)}`}
+  const reason=state.cars.some(car=>!isCarArchived(car))?'':(
+    state.cars.length
+      ?(cs?'Všechna vozidla jsou v archivu.':'All vehicles are archived.')
+      :(cs?'Nejdřív přidejte vozidlo.':'Add a vehicle first.')
+  );
+  el.innerHTML=`
+    ${renderSectionHeader(t('service_title'),'openJobModal',t('new_job'),reason)}
+    ${state.jobs.length?[
+      section('jobs-current',t('job_section_current'),inProgress,true),
+      section('jobs-planned',t('job_section_planned'),planned,true),
+      section('jobs-done',t('job_section_done'),done,false),
+      section('jobs-cancelled',t('job_section_cancelled'),cancelled,false),
+    ].join(''):(state.cars.length?`<div class="empty"><p>${t('no_jobs')}</p></div>`:'')}
   `;
-}
-
-function toggleJobSection(id){
-  const head = document.querySelector(`.job-section-collapse[data-id="${id}"]`);
-  const body = document.getElementById(id);
-  if(!head||!body) return;
-  const isCollapsed = head.classList.toggle('collapsed');
-  body.style.display = isCollapsed ? 'none' : '';
-}
-
-// Toggle the Archive section on the Fleet page (collapsible, default expanded).
-function toggleArchiveSection(){
-  state.archiveCollapsed = !(state.archiveCollapsed===true);
-  const grid = document.getElementById('fleet-archive-grid');
-  const head = document.querySelector('[data-action="toggleArchiveSection"]');
-  if(grid) grid.style.display = state.archiveCollapsed ? 'none' : '';
-  if(head) head.classList.toggle('collapsed', state.archiveCollapsed);
-}
-
-// Toggle the Suspended vehicles section in Reminders (default collapsed).
-function toggleRemindersSuspended(){
-  state.remindersSuspendedCollapsed = !(state.remindersSuspendedCollapsed===false);
-  const grid = document.getElementById('reminders-suspended-grid');
-  const head = document.querySelector('[data-action="toggleRemindersSuspended"]');
-  if(grid) grid.style.display = state.remindersSuspendedCollapsed ? 'none' : '';
-  if(head){
-    head.classList.toggle('collapsed', state.remindersSuspendedCollapsed);
-    const chev = head.querySelector('.chevron');
-    if(chev) chev.style.transform = state.remindersSuspendedCollapsed ? '' : 'rotate(90deg)';
-  }
 }
 
 // ─── JOB MODAL ───────────────────────────────────────────────
@@ -3687,15 +3873,14 @@ function saveJob(){
     return;
   }
 
-  if(state.editingJobId){
-    const idx = state.jobs.findIndex(j=>j.id===state.editingJobId);
-    if(idx>=0){
-      state.jobs[idx] = {...state.jobs[idx], carId, status, shop, startDate, endDate:endDate||'', estimatedCost, finalCost, notes, tasks, updatedAt:new Date().toISOString()};
-    }
-  } else {
-    state.jobs.push({id:uid(),carId,status,shop,startDate,endDate:endDate||'',estimatedCost,finalCost,notes,tasks,createdAt:new Date().toISOString()});
-  }
-  saveData();
+  const values={carId,status,shop,startDate,endDate:endDate||'',estimatedCost,finalCost,notes,tasks};
+  const existing=state.jobs.find(job=>job.id===state.editingJobId);
+  if(state.editingJobId&&!existing) return;
+  const now=new Date().toISOString();
+  const jobs=existing
+    ?state.jobs.map(job=>job===existing?{...job,...values,updatedAt:now}:job)
+    :[...state.jobs,{id:uid(),...values,createdAt:now}];
+  if(!saveData({jobs})) return;
   closeModal('job-modal');
   showToast(t('job_saved'),'success');
   renderAll();
@@ -3730,71 +3915,73 @@ function toggleJobTask(id, idx){
   renderAll();
 }
 
-// Konverze job → record + posun stavu na 'done'
-// Opens the record modal pre-filled (category 'Servis a opravy', description = task
-// list, price = estimatedCost, date = endDate||startDate). After the record is
-// saved the job moves to 'done' (the record becomes the single source of truth for cost).
+let pendingRecordJobId=null;
+
 function convertJobToRecord(id){
-  const job = state.jobs.find(j=>j.id===id);
-  if(!job) return;
-  const cs = state.lang==='cs';
-
-  // Move the job to 'done' right away (it stays in the „Done“ section)
-  job.status = 'done';
-  if(!job.endDate) job.endDate = new Date().toISOString().slice(0,10);
-  job.updatedAt = new Date().toISOString();
-
-  // Pre-fill the record modal
-  openRecordModal();
-  const carSel = document.getElementById('r-car');
-  if(carSel) carSel.value = job.carId;
-  // Category: 'Servis a opravy' (canonical CS key, see CATEGORIES.cs)
-  const catSel = document.getElementById('r-cat');
-  if(catSel) catSel.value = 'Servis a opravy';
-  // Date
-  setDateTriple('r-date', job.endDate || job.startDate);
-  // Description: shop + task list
-  const tasksText = (job.tasks||[]).map(tk=>tk.text).filter(Boolean).join(', ');
-  const descParts = [];
-  if(job.shop) descParts.push(job.shop);
-  if(tasksText) descParts.push(tasksText);
-  const descEl = document.getElementById('r-desc');
-  if(descEl) descEl.value = descParts.join(' — ').slice(0,200);
-  // Cost
-  if(job.estimatedCost){
-    document.getElementById('r-qty').value = 1;
-    document.getElementById('r-price').value = job.estimatedCost;
-  }
-  // Note
-  if(job.notes){
-    const noteEl = document.getElementById('r-note');
-    if(noteEl) noteEl.value = job.notes;
-  }
-  // Odometer — pre-fill the current max odo (user can adjust)
-  const odoEl = document.getElementById('r-odo');
-  if(odoEl && !odoEl.value) odoEl.value = getMaxOdo(job.carId) || '';
-
-  saveData(); // persist the job status change even without confirming the record
-  showToast(t('job_converted'),'success');
+  const job=state.jobs.find(item=>item.id===id);
+  if(!job||job.status==='done'||!getCar(job.carId)) return;
+  openRecordModal(null,job.carId);
+  pendingRecordJobId=id;
+  document.getElementById('r-car').disabled=true;
+  document.getElementById('r-cat').value='Servis a opravy';
+  setDateTriple('r-date',job.endDate||new Date().toISOString().slice(0,10));
+  const tasks=(job.tasks||[]).map(task=>task.text).filter(Boolean).join(', ');
+  document.getElementById('r-desc').value=[job.shop,tasks].filter(Boolean).join(' — ').slice(0,200);
+  document.getElementById('r-price').value=(job.finalCost||job.estimatedCost)??'';
+  document.getElementById('r-note').value=job.notes||'';
 }
 
 // ─── MODALS ──────────────────────────────────────────────────
-function openModal(id){
-  document.getElementById(id).classList.add('open');
-  // Auto-focus navigace pro triple date inputy
-  document.getElementById(id).querySelectorAll('.date-triple').forEach(wrap=>{
-    const prefix=wrap.id.replace('-wrap','');
-    initDateTripleNav(prefix);
-  });
-}
-function closeModal(id){document.getElementById(id).classList.remove('open')}
+let activeFormDialog=null;
+let formDialogOpener=null;
 
-function openRecordModal(recordId){
+function openModal(id){
+  if(activeFormDialog&&activeFormDialog!==id) closeModal(activeFormDialog);
+  const overlay=document.getElementById(id);
+  if(activeFormDialog!==id) formDialogOpener=document.activeElement;
+  activeFormDialog=id;
+  document.getElementById('app').inert=true;
+  overlay.inert=false;
+  overlay.classList.add('open');
+  overlay.querySelectorAll('.date-triple').forEach(wrap=>{
+    initDateTripleNav(wrap.id.replace('-wrap',''));
+  });
+  overlay.querySelector('.modal-close')?.focus();
+}
+
+function closeModal(id){
+  const overlay=document.getElementById(id);
+  overlay.inert=true;
+  overlay.classList.remove('open');
+  if(id==='record-modal') pendingRecordJobId=null;
+  if(activeFormDialog!==id) return;
+  activeFormDialog=null;
+  document.getElementById('app').inert=false;
+  if(formDialogOpener?.isConnected) formDialogOpener.focus();
+  formDialogOpener=null;
+}
+
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&activeFormDialog){
+    event.preventDefault();
+    closeModal(activeFormDialog);
+  }
+},true);
+
+function populateEntryCars(select,carId){
+  const label=state.lang==='cs'?'Vyberte vozidlo':'Select a vehicle';
+  const placeholder=getCar(carId)?'':'<option value="" disabled selected>'+label+'</option>';
+  select.innerHTML=placeholder+state.cars.map(c=>`<option value="${esc(c.id)}" ${carId===c.id?'selected':''}>${esc(c.make||'')} ${esc(c.model||c.name||'')} ${c.plate?'('+esc(c.plate)+')':''}</option>`).join('');
+}
+
+function openRecordModal(recordId,carId=state.currentCarId){
+  pendingRecordJobId=null;
   state.editingRecordId=recordId||null;
   const rec=recordId?state.records.find(r=>r.id===recordId):null;
   document.getElementById('record-modal-title').textContent=rec?t('edit_record'):t('new_record');
   const carSel=document.getElementById('r-car');
-  carSel.innerHTML=state.cars.map(c=>`<option value="${esc(c.id)}" ${(rec?rec.carId:state.currentCarId)===c.id?'selected':''}>${esc(c.make||'')} ${esc(c.model||c.name||'')} ${c.plate?'('+esc(c.plate)+')':''}</option>`).join('');
+  carSel.disabled=false;
+  populateEntryCars(carSel,rec?rec.carId:carId);
   const catSel=document.getElementById('r-cat');
   // New record: first option is an empty placeholder, user must pick one.
   // Edit: pre-selects the record's existing category.
@@ -3805,7 +3992,7 @@ function openRecordModal(recordId){
     CATEGORIES[state.lang].map((c,i)=>`<option value="${CATEGORIES.cs[i]}" ${rec&&rec.cat===CATEGORIES.cs[i]?'selected':''}>${c}</option>`).join('');
   const today=new Date().toISOString().slice(0,10);
   setDateTriple('r-date', rec?.date||today);
-  document.getElementById('r-odo').value=rec?.odo||getMaxOdo(state.currentCarId)||'';
+  document.getElementById('r-odo').value=rec?.odo||getMaxOdo(rec?.carId||carId)||'';
   document.getElementById('r-desc').value=rec?.desc||'';
   document.getElementById('r-qty').value=rec?.qty??1;
   document.getElementById('r-price').value=rec?.price??'';
@@ -3814,28 +4001,52 @@ function openRecordModal(recordId){
   openModal('record-modal');
 }
 
-function saveRecord(){
+function showFormErrors(id,errors){
+  document.getElementById(id).innerHTML=errors.map(error=>'<div class="form-error">'+esc(error)+'</div>').join('');
+}
+
+function readRecordForm(prefix,carId,errorId){
+  const value=field=>document.getElementById(prefix+'-'+field).value;
+  const date=getDateTriple(prefix+'-date');
+  const odo=parseFloat(value('odo'))||0;
+  const desc=value('desc').trim();
+  const cat=value('cat');
+  const qty=parseFloat(value('qty'));
+  const price=parseFloat(value('price'))||0;
+  const note=value('note').trim();
+  const cs=state.lang==='cs';
   const errors=[];
-  const date=getDateTriple('r-date');
-  const odo=parseFloat(document.getElementById('r-odo').value);
-  const desc=document.getElementById('r-desc').value.trim();
-  const cat=document.getElementById('r-cat').value;
-  const carId=document.getElementById('r-car').value;
-  const qty=parseFloat(document.getElementById('r-qty').value);
-  const price=parseFloat(document.getElementById('r-price').value)||0;
-  const note=document.getElementById('r-note').value.trim();
-  if(!date)errors.push(t('date')+': neplatné nebo neúplné datum');
-  if(!desc)errors.push(t('desc')+': '+t('required_field'));
-  if(!cat)errors.push(t('cat')+': '+(state.lang==='cs'?'vyberte kategorii':'please select a category'));
-  if(isNaN(qty)||qty<=0)errors.push(t('qty')+': '+t('required_field'));
-  if(errors.length){document.getElementById('record-errors').innerHTML=errors.map(e=>`<div class="form-error">${e}</div>`).join('');return;}
-  if(state.editingRecordId){
-    const idx=state.records.findIndex(r=>r.id===state.editingRecordId);
-    state.records[idx]={...state.records[idx],date,odo,desc,cat,carId,qty,price,note,updatedAt:new Date().toISOString()};
-  }else{
-    state.records.push({id:uid(),carId,date,odo,desc,cat,qty,price,note,createdAt:new Date().toISOString()});
+  if(!getCar(carId)) errors.push(cs?'Vyberte vozidlo':'Select a vehicle');
+  if(!date) errors.push(t('date')+': '+(cs?'neplatné nebo neúplné datum':'invalid or incomplete date'));
+  if(!desc) errors.push(t('desc')+': '+t('required_field'));
+  if(!cat) errors.push(t('cat')+': '+(cs?'vyberte kategorii':'please select a category'));
+  if(!Number.isFinite(qty)||qty<=0) errors.push(t('qty')+': '+t('required_field'));
+  showFormErrors(errorId,errors);
+  return errors.length?null:{date,odo,desc,cat,carId,qty,price,note};
+}
+
+function commitRecord(recordId,values,jobId){
+  const existing=recordId?state.records.find(record=>record.id===recordId):null;
+  const job=jobId?state.jobs.find(item=>item.id===jobId):null;
+  if((recordId&&!existing)||(jobId&&(!job||job.status==='done'||job.carId!==values.carId))){
+    showToast(state.lang==='cs'?'Záznam nebo zakázka se změnily. Otevřete formulář znovu.':'The record or service job changed. Reopen the form.','error');
+    return false;
   }
-  saveData();closeModal('record-modal');showToast(t('save'),'success');renderAll();
+  const now=new Date().toISOString();
+  const records=existing
+    ?state.records.map(record=>record===existing?{...record,...values,updatedAt:now}:record)
+    :[...state.records,{id:uid(),...values,createdAt:now}];
+  const changes={records};
+  if(job) changes.jobs=state.jobs.map(item=>item===job?{...item,status:'done',endDate:values.date,updatedAt:now}:item);
+  return saveData(changes);
+}
+
+function saveRecord(){
+  const values=readRecordForm('r',document.getElementById('r-car').value,'record-errors');
+  if(!values||!commitRecord(state.editingRecordId,values,pendingRecordJobId)) return;
+  closeModal('record-modal');
+  showToast(t('save'),'success');
+  renderAll();
 }
 
 function deleteRecord(id){
@@ -3845,21 +4056,21 @@ function deleteRecord(id){
 }
 
 // ─── FUEL MODAL ──────────────────────────────────────────────
-function openFuelModal(fuelId){
+function openFuelModal(fuelId,carId=state.currentCarId){
   state.editingFuelId=fuelId||null;
   const f=fuelId?state.fuels.find(x=>x.id===fuelId):null;
   document.getElementById('fuel-modal-title').textContent=f?(state.lang==='cs'?'Upravit tankování':'Edit fuel entry'):(state.lang==='cs'?'Nové tankování':'New fuel entry');
   const carSel=document.getElementById('f-car');
-  carSel.innerHTML=state.cars.map(c=>`<option value="${esc(c.id)}" ${(f?f.carId:state.currentCarId)===c.id?'selected':''}>${esc(c.make||'')} ${esc(c.model||c.name||'')} ${c.plate?'('+esc(c.plate)+')':''}</option>`).join('');
-  populateFuelTypes(f?f.carId:state.currentCarId, f?.fuelTypeId);
+  populateEntryCars(carSel,f?f.carId:carId);
+  populateFuelTypes(carSel.value, f?.fuelTypeId);
   const todayF=new Date().toISOString().slice(0,10);
   setDateTriple('f-date', f?.date||todayF);
-  document.getElementById('f-odo').value=f?.odo||getMaxOdo(state.currentCarId)||'';
+  document.getElementById('f-odo').value=f?.odo||getMaxOdo(f?.carId||carId)||'';
   document.getElementById('f-liters').value=f?.liters||'';
   document.getElementById('f-cost').value=f?.cost||'';
   document.getElementById('f-full').checked=f?.fullTank??true;
   document.getElementById('f-note').value=f?.note||'';
-  document.getElementById('f-full-label').textContent=state.lang==='cs'?'Plná nádrž':'Full tank';
+  document.getElementById('f-fueltype').onchange=updateFuelUnits;
   document.getElementById('fuel-errors').innerHTML='';
   document.getElementById('fuel-calc').style.display='none';
   // Live calc — attach oninput directly on the elements (avoids duplicate listeners from addEventListener)
@@ -3867,23 +4078,32 @@ function openFuelModal(fuelId){
   const fCost=document.getElementById('f-cost');
   fLiters.oninput=updateFuelCalc;
   fCost.oninput=updateFuelCalc;
-  document.getElementById('f-car').onchange=function(){populateFuelTypes(this.value,null);};
+  document.getElementById('f-car').onchange=function(){populateFuelTypes(this.value,null);updateFuelUnits();};
+  updateFuelUnits();
   openModal('fuel-modal');
 }
 
 function populateFuelTypes(carId,selectedId){
-  const opts=getFuelOptions(carId);
+  const opts=carId?getFuelOptions(carId):[];
   const sel=document.getElementById('f-fueltype');
   sel.innerHTML=opts.map(o=>`<option value="${o.id}" ${o.id===selectedId?'selected':''}>${state.lang==='cs'?o.cs:o.en}</option>`).join('');
 }
 
+function updateFuelUnits(){
+  const electric=document.getElementById('f-fueltype').value==='elec';
+  const cs=state.lang==='cs';
+  document.getElementById('f-amount-label').textContent=electric?(cs?'Energie (kWh)':'Energy (kWh)'):t('liters');
+  document.getElementById('f-full-label').textContent=electric?(cs?'Plné nabití':'Full charge'):t('full_tank');
+  updateFuelCalc();
+}
 function updateFuelCalc(){
   const liters=parseFloat(document.getElementById('f-liters').value)||0;
   const cost=parseFloat(document.getElementById('f-cost').value)||0;
   const calc=document.getElementById('fuel-calc');
   if(liters>0&&cost>0){
     const ppl=cost/liters;
-    calc.textContent=(state.lang==='cs'?'Cena za litr: ':'Price per litre: ')+fmtNum(ppl,2)+' Kč/l';
+    const unit=fuelUnit({fuelTypeId:document.getElementById('f-fueltype').value});
+    calc.textContent=(state.lang==='cs'?'Cena za jednotku: ':'Price per unit: ')+fmtNum(ppl,2)+' Kč/'+unit;
     calc.style.display='block';
   }else{calc.style.display='none';}
 }
@@ -3898,18 +4118,27 @@ function saveFuel(){
   const cost=parseFloat(document.getElementById('f-cost').value)||0;
   const fullTank=document.getElementById('f-full').checked;
   const note=document.getElementById('f-note').value.trim();
-  if(!date)errors.push(t('date')+': neplatné nebo neúplné datum');
+  if(!getCar(carId))errors.push(state.lang==='cs'?'Vyberte vozidlo':'Select a vehicle');
+  if(!date)errors.push(t('date')+': '+(state.lang==='cs'?'neplatné nebo neúplné datum':'invalid or incomplete date'));
   const positiveNumber=state.lang==='cs'?'zadejte kladné číslo':'enter a positive number';
-  if(!Number.isFinite(liters)||liters<=0)errors.push(t('liters')+': '+positiveNumber);
+  if(!Number.isFinite(liters)||liters<=0)errors.push(document.getElementById('f-amount-label').textContent+': '+positiveNumber);
   if(!Number.isFinite(cost)||cost<=0)errors.push(t('total_price')+': '+positiveNumber);
-  if(errors.length){document.getElementById('fuel-errors').innerHTML=errors.map(e=>`<div class="form-error">${e}</div>`).join('');return;}
-  if(state.editingFuelId){
-    const idx=state.fuels.findIndex(f=>f.id===state.editingFuelId);
-    state.fuels[idx]={...state.fuels[idx],date,odo,carId,fuelTypeId,liters,cost,fullTank,note,updatedAt:new Date().toISOString()};
-  }else{
-    state.fuels.push({id:uid(),carId,date,odo,fuelTypeId,liters,cost,fullTank,note,createdAt:new Date().toISOString()});
+  showFormErrors('fuel-errors',errors);
+  if(errors.length) return;
+  const values={date,odo,carId,fuelTypeId,liters,cost,fullTank,note};
+  const existing=state.fuels.find(fuel=>fuel.id===state.editingFuelId);
+  if(state.editingFuelId&&!existing){
+    showToast(state.lang==='cs'?'Tankování se změnilo. Otevřete formulář znovu.':'The fuel entry changed. Reopen the form.','error');
+    return;
   }
-  saveData();closeModal('fuel-modal');showToast(t('save'),'success');renderAll();
+  const now=new Date().toISOString();
+  const fuels=existing
+    ?state.fuels.map(fuel=>fuel===existing?{...fuel,...values,updatedAt:now}:fuel)
+    :[...state.fuels,{id:uid(),...values,createdAt:now}];
+  if(!saveData({fuels})) return;
+  closeModal('fuel-modal');
+  showToast(t('save'),'success');
+  renderAll();
 }
 
 function deleteFuel(id){
@@ -4232,7 +4461,7 @@ function buildBasicSectionForm(cs){
   </div>
   <div class='form-group'><label class='form-label'>${cs?'Rok výroby':'Year'}</label><input type='number' class='form-input' id='c-year' placeholder='2008' min='1900' max='2099'></div>
   <div class='form-group'><label class='form-label'>SPZ</label><input type='text' class='form-input' id='c-plate' maxlength='16' placeholder='1Z3 4567' style='text-transform:uppercase'></div>
-  <div class='form-group full span2'><label class='form-label'>VIN</label><div style='display:flex;gap:6px;align-items:center'><input type='text' class='form-input' id='c-vin' maxlength='32' placeholder='TMBBG61Z982...' style='text-transform:uppercase;flex:1'><button type='button' class='row-btn' data-action='copyVin' title='${cs?'Kopírovat VIN':'Copy VIN'}'>📋</button></div></div>
+  <div class='form-group full span2'><label class='form-label'>VIN</label><div style='display:flex;gap:6px;align-items:center'><input type='text' class='form-input' id='c-vin' maxlength='32' placeholder='TMBBG61Z982...' style='text-transform:uppercase;flex:1;min-width:0'><button type='button' class='btn btn-ghost compact-action' data-action='copyVin' aria-label='${cs?'Kopírovat VIN':'Copy VIN'}'>${cs?'Kopírovat':'Copy'}</button></div></div>
   <div class='form-group'>
     <label class='form-label required'>${cs?'Typ paliva':'Fuel type'}</label>
     <select class='form-select' id='c-fueltype'>
@@ -4559,14 +4788,11 @@ function saveCar(){
       }
     } : {}),
   };
-  if(state.editingCarId){
-    const idx=state.cars.findIndex(c=>c.id===state.editingCarId);
-    state.cars[idx]={...state.cars[idx],...data};
-  }else{
-    const nc={id:uid(),...data};
-    state.cars.push(nc);state.currentCarId=nc.id;
-  }
-  saveData();
+  const existing=getCar(state.editingCarId);
+  if(state.editingCarId&&!existing) return;
+  const car=existing?{...existing,...data}:{id:uid(),...data};
+  const cars=existing?state.cars.map(item=>item===existing?car:item):[...state.cars,car];
+  if(!saveData({cars,currentCarId:existing?state.currentCarId:car.id})) return;
   // Clear wizard draft
   _wizardDraftData = {};
   // Navigate back
@@ -4691,7 +4917,7 @@ function saveReminder(){
   if(Number.isInteger(hh)&&hh>=0&&hh<=23&&Number.isInteger(mm)&&mm>=0&&mm<=59){
     time=String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0');
   }
-  state.reminders.push({id:uid(),carId:document.getElementById('rem-car').value,name,
+  const reminder={id:uid(),carId:document.getElementById('rem-car').value,name,
     type:document.getElementById('rem-type').value,
     interval:parseInt(document.getElementById('rem-interval').value)||null,
     lastDone:parseInt(document.getElementById('rem-lastdone').value)||null,
@@ -4699,16 +4925,17 @@ function saveReminder(){
     time,
     warnAt:parseInt(document.getElementById('rem-warn').value)||1000,
     notify: document.getElementById('rem-notify')?.checked !== false,
-    lastNotifiedAt: null});
-  saveData();closeModal('reminder-modal');renderAll();
+    lastNotifiedAt:null};
+  if(!saveData({reminders:[...state.reminders,reminder]})) return;
+  closeModal('reminder-modal');renderAll();
 }
 function deleteReminder(id){state.reminders=state.reminders.filter(r=>r.id!==id);saveData();renderRemindersPage();}
 
 // ─── IMPORT / EXPORT ─────────────────────────────────────────
 // Backup schema version. Bump when the shape changes (adding/removing top-level fields).
 const BACKUP_SCHEMA_VERSION = 2;
-const APP_VERSION = '3.20.1';
-const APP_BUILD = '20261202-001';
+const APP_VERSION = '3.21.0';
+const APP_BUILD = '20261202-008';
 
 function exportData(){
   const now=new Date();
@@ -4737,6 +4964,28 @@ function exportData(){
   a.href=url;a.download=`mycars_${ts}.json`;a.click();URL.revokeObjectURL(url);
   showToast(t('export_ok'),'success');
 }
+function validateBackup(raw, complete=false){
+  const valid=value=>Array.isArray(value)&&value.length<=MAX_ARR_LEN&&
+    value.every(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry));
+  if(!raw||!['cars','records','fuels'].every(key=>valid(raw[key]))||
+     !['reminders','jobs'].every(key=>(!complete&&!Object.hasOwn(raw,key))||valid(raw[key]))){
+    throw new Error('Invalid MyCars backup structure');
+  }
+}
+
+function applyBackup(raw, options){
+  const data=sanitizeImported(raw);
+  if(!saveData({
+    ...data,settings:{...state.settings,...data.settings},
+    currentCarId:data.cars[0]?.id??null,
+    analyticsCarId:null,remindersCarId:null,diaryCarId:null,
+    selectedRecordId:null,filterCat:'',search:'',fuelSearch:'',
+  },options)) return false;
+  applyTheme();
+  setLang(state.lang,false);
+  return true;
+}
+
 function importData(e){
   const file=e.target.files[0];if(!file)return;
   if(file.size>20*1024*1024){showToast('Import failed','error');e.target.value='';return;}
@@ -4746,14 +4995,7 @@ function importData(e){
     try{
       const raw=safeJsonParse(ev.target.result);
       // Legacy backups have no schema or jobs, but still contain the core collections.
-      const requiredCollections=['cars','records','fuels'];
-      const optionalCollections=['reminders','jobs'];
-      const isCollection=value=>Array.isArray(value)&&value.length<=MAX_ARR_LEN&&
-        value.every(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry));
-      if(!raw||!requiredCollections.every(key=>isCollection(raw[key]))||
-         !optionalCollections.every(key=>!Object.hasOwn(raw,key)||isCollection(raw[key]))){
-        throw new Error('Invalid MyCars backup structure');
-      }
+      validateBackup(raw);
       // Forward-compat check — if the backup was produced by a newer version
       // (higher schema), warn the user that their installation is out of date
       // and some data may not load correctly (e.g. a new car status falls back
@@ -4770,18 +5012,7 @@ function importData(e){
           return;
         }
       }
-      const d=sanitizeImported(raw);
-      state.cars=d.cars;state.records=d.records;
-      state.fuels=d.fuels;state.reminders=d.reminders;
-      state.jobs=d.jobs||[];
-      // Settings/lang from the backup (sanitizeImported already validates them).
-      if(d.settings) Object.assign(state.settings, d.settings);
-      if(d.lang) state.lang=d.lang;
-      if(state.cars.length)state.currentCarId=state.cars[0].id;
-      state.filterCat='';state.search='';state.fuelSearch='';
-      saveData();
-      applyTheme(); // in case the theme changed via the backup
-      renderAll();
+      if(!applyBackup(raw)) return;
       // Summary — user sees the counts immediately (including archived cars).
       const archived=state.cars.filter(isCarArchived).length;
       const summary=cs
@@ -4829,7 +5060,7 @@ function buildDiaryEvents(carIds){
     evs.push({
       date:r.date, type:'record', subtype:r.cat||'', carId:r.carId,
       title:r.desc||t('diary_event_record'),
-      cat:r.cat||'', odo:r.odo||null, cost:r.price||0,
+      cat:r.cat||'', odo:r.odo||null, cost:recordCost(r),
       note:r.note||'',
       color:CAT_COLORS[r.cat]||'#888',
       sortKey:(r.date||'')+'-r-'+r.id,
@@ -4843,7 +5074,7 @@ function buildDiaryEvents(carIds){
     for(const f of state.fuels){
       if(!set.has(f.carId)) continue;
       const liters = (f.liters||0).toFixed(2).replace('.',',');
-      const subtitle = `${liters} l${f.fullTank?' · '+(cs?'plná':'full'):''} · ${fuelTypeLabel(f.fuelTypeId)}`;
+      const subtitle = `${liters} ${fuelUnit(f)}${f.fullTank?' · '+(cs?(fuelUnit(f)==='kWh'?'plné nabití':'plná nádrž'):'full'):''} · ${fuelTypeLabel(f.fuelTypeId)}`;
       evs.push({
         date:f.date, type:'fuel', subtype:'fuel', carId:f.carId,
         title:t('diary_event_fuel'),
@@ -4984,7 +5215,7 @@ function renderDiaryPage(){
     const style = on
       ? `background:${color}22;color:${color};border-color:${color}66`
       : '';
-    return `<button class="diary-chip ${on?'on':''}" data-action="toggleDiaryCat" data-cat="${esc(key)}" style="${style}">
+    return `<button class="diary-chip ${on?'on':''}" aria-pressed="${on}" data-action="toggleDiaryCat" data-cat="${esc(key)}" style="${style}">
       ${esc(c)}
     </button>`;
   }).join('');
@@ -4995,7 +5226,8 @@ function renderDiaryPage(){
   const head = `
     <div class="diary-toolbar">
       <div class="diary-search-wrap">
-        <input type="search" class="form-input diary-search" id="diary-search"
+        <input type="search" class="search-input diary-search" id="diary-search" maxlength="200"
+          aria-label="${cs?'Hledat v deníku':'Search diary'}"
           placeholder="${cs?'Hledat v deníku…':'Search diary…'}"
           value="${esc(state.diarySearch||'')}"
           data-oninput="setDiarySearch">
@@ -5067,13 +5299,12 @@ function renderDiaryPage(){
   el.innerHTML = html;
 }
 
-function setDiarySearch(val){
-  state.diarySearch = val||'';
-  // Only re-render content (would keeping input focus need debouncing? — render is fast but focus is lost)
-  // Lightweight UX: filter on each keystroke; for simplicity we re-render and then restore focus.
+function setDiarySearch(input){
+  const start=input.selectionStart;
+  const end=input.selectionEnd;
+  state.diarySearch=input.value;
   renderDiaryPage();
-  const inp = document.getElementById('diary-search');
-  if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  restoreSearchFocus(input.id,start,end);
 }
 
 function toggleDiaryCat(cat){
@@ -5241,8 +5472,8 @@ function renderSettings(){
             }catch{}
             return `<div class="settings-info-row"><span>${cs?'Velikost zálohy':'Backup size'}</span><span style="font-family:var(--font-mono);font-size:.85rem">${sizeStr}</span></div>`;
           })()}
-          <div class="settings-info-row"><span>${cs?'Dokumentace':'Documentation'}</span><span><a href="README.md" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none;">README.md ↗</a></span></div>
-          <div class="settings-info-row"><span>${cs?'Licence':'Licence'}</span><span><a href="https://www.gnu.org/licenses/gpl-3.0-standalone.html" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none;">GNU GPL v3 ↗</a></span></div>
+          <div class="settings-info-row"><span>${cs?'Dokumentace':'Documentation'}</span><span><a href="README.md" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none;">README.md</a></span></div>
+          <div class="settings-info-row"><span>${cs?'Licence':'Licence'}</span><span><a href="https://www.gnu.org/licenses/gpl-3.0-standalone.html" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none;">GNU GPL v3</a></span></div>
         </div>
       </div>
 
@@ -5435,8 +5666,8 @@ const _sync = (function(){
   const FILENAME = 'mycars_sync.json';
   let _dirHandle = null;
   let _enabled = false;
-  let _lastWriteTs = null; // avoid write storms
-  let _suppressNextCheck = false; // after a local save, don't immediately re-prompt
+  let pendingWrite=null;
+  let writeInProgress=null;
 
   // ── IndexedDB helpers (for persisting directory handle) ──
   function _openDB(){
@@ -5502,11 +5733,16 @@ const _sync = (function(){
     if(!isSupported()) return false;
     try{
       const handle = await window.showDirectoryPicker({mode:'readwrite'});
+      await _saveHandle(handle);
       _dirHandle = handle;
       _enabled = true;
-      await _saveHandle(handle);
-      // Write immediately so the folder isn't empty
-      await writeFile();
+      try{
+        await handle.getFileHandle(FILENAME);
+      }catch(error){
+        if(error.name!=='NotFoundError') throw error;
+        return await writeFile();
+      }
+      await checkForUpdate();
       return true;
     }catch(e){
       if(e.name !== 'AbortError') console.warn('[Sync] pickFolder:', e);
@@ -5518,64 +5754,88 @@ const _sync = (function(){
   async function disconnect(){
     _dirHandle = null;
     _enabled = false;
+    pendingWrite=null;
     await _clearHandle();
   }
 
   // ── Write current state to synced file ──
-  async function writeFile(){
-    if(!_enabled || !_dirHandle) return;
-    try{
-      // Throttle: don't write more than once per 2 seconds
-      const now = Date.now();
-      if(_lastWriteTs && (now - _lastWriteTs) < 2000) return;
-      _lastWriteTs = now;
+  function writeFile(){
+    if(!_enabled||!_dirHandle) return;
+    const {lang,settings,cars,records,fuels,reminders,jobs,dataUpdatedAt}=state;
+    pendingWrite={
+      directory:_dirHandle,
+      contents:JSON.stringify({
+        app:'MyCars',version:APP_VERSION,schema:BACKUP_SCHEMA_VERSION,
+        syncedAt:new Date().toISOString(),dataUpdatedAt,
+        lang,settings,cars,records,fuels,reminders,jobs,
+      },null,2),
+    };
+    if(!writeInProgress) writeInProgress=flushWrites();
+    return writeInProgress;
+  }
 
-      const perm = await _dirHandle.queryPermission({mode:'readwrite'});
-      if(perm !== 'granted'){
-        const req = await _dirHandle.requestPermission({mode:'readwrite'});
-        if(req !== 'granted'){ _enabled = false; return; }
+  async function flushWrites(){
+    let saved=true;
+    try{
+      while(pendingWrite){
+        const {directory,contents}=pendingWrite;
+        pendingWrite=null;
+        if(directory!==_dirHandle||!_enabled) continue;
+        try{
+          const permission=await directory.queryPermission({mode:'readwrite'});
+          if(permission!=='granted'&&await directory.requestPermission({mode:'readwrite'})!=='granted'){
+            if(directory===_dirHandle) _enabled=false;
+            saved=false;
+            continue;
+          }
+          if(directory!==_dirHandle||!_enabled) continue;
+          const file=await directory.getFileHandle(FILENAME,{create:true});
+          if(directory!==_dirHandle||!_enabled) continue;
+          const writable=await file.createWritable({mode:'exclusive'});
+          try{
+            if(directory!==_dirHandle||!_enabled){await writable.abort();continue;}
+            await writable.write(contents);
+            if(directory!==_dirHandle||!_enabled){await writable.abort();continue;}
+            await writable.close();
+          }catch(error){
+            await writable.abort().catch(()=>{});
+            throw error;
+          }
+        }catch(error){
+          saved=false;
+          console.warn('[Sync] writeFile failed:',error);
+          if(directory===_dirHandle) showToast(state.lang==='cs'?'Zápis synchronizované kopie selhal':'Could not save the synced copy','error');
+        }
       }
-      const payload = {
-        app:'MyCars', version:APP_VERSION, schema:BACKUP_SCHEMA_VERSION,
-        syncedAt: new Date().toISOString(),
-        dataUpdatedAt: state.dataUpdatedAt || null,
-        lang: state.lang,
-        settings: state.settings,
-        cars: state.cars,
-        records: state.records,
-        fuels: state.fuels,
-        reminders: state.reminders,
-        jobs: state.jobs,
-      };
-      const fileHandle = await _dirHandle.getFileHandle(FILENAME, {create:true});
-      const writable = await fileHandle.createWritable();
-      await writable.write(JSON.stringify(payload, null, 2));
-      await writable.close();
-      _suppressNextCheck = true;
-    }catch(e){
-      console.warn('[Sync] writeFile failed:', e);
+      return saved;
+    }finally{
+      pendingWrite=null;
+      writeInProgress=null;
     }
   }
 
   // ── Read synced file and check if newer ──
   async function checkForUpdate(){
     if(!_enabled || !_dirHandle) return;
-    if(_suppressNextCheck){ _suppressNextCheck = false; return; }
+    if(writeInProgress) return;
+    const directory=_dirHandle;
     try{
-      const perm = await _dirHandle.queryPermission({mode:'readwrite'});
+      const perm = await directory.queryPermission({mode:'readwrite'});
       if(perm !== 'granted') return;
       let fileHandle;
-      try{ fileHandle = await _dirHandle.getFileHandle(FILENAME); }
+      try{ fileHandle = await directory.getFileHandle(FILENAME); }
       catch{ return; } // file doesn't exist yet
       const file = await fileHandle.getFile();
       const text = await file.text();
       const remote = safeJsonParse(text);
-      if(!remote || !remote.dataUpdatedAt) return;
-      const localTs = state.dataUpdatedAt;
-      if(!localTs) return; // no local data timestamp → nothing to compare
-      const remoteDate = new Date(remote.dataUpdatedAt);
-      const localDate = new Date(localTs);
-      if(remoteDate <= localDate) return; // local is same or newer
+      if(directory!==_dirHandle||!_enabled||writeInProgress) return;
+      validateBackup(remote,true);
+      if(Number(remote.schema)>BACKUP_SCHEMA_VERSION) return;
+      const timestamp=_vIsoTimestamp(remote.dataUpdatedAt);
+      if(!timestamp) return;
+      const remoteDate=new Date(timestamp);
+      const localDate=new Date(state.dataUpdatedAt||0);
+      if(remoteDate<=localDate) return;
       // Remote is newer → prompt user
       const cs = state.lang === 'cs';
       const remoteStr = remoteDate.toLocaleString(cs?'cs-CZ':'en-US');
@@ -5584,21 +5844,7 @@ const _sync = (function(){
         ? `V synchronizované složce byla nalezena novější záloha.\n\nZáloha: ${remoteStr}\nLokální data: ${localStr}\n\nNačíst novější data ze zálohy?`
         : `A newer backup was found in the synced folder.\n\nBackup: ${remoteStr}\nLocal data: ${localStr}\n\nLoad newer data from backup?`;
       if(!confirm(msg)) return;
-      // Load the remote data
-      const d = sanitizeImported(remote);
-      state.cars = d.cars; state.records = d.records;
-      state.fuels = d.fuels; state.reminders = d.reminders;
-      state.jobs = d.jobs || [];
-      if(d.settings) Object.assign(state.settings, d.settings);
-      if(d.lang) state.lang = d.lang;
-      state.dataUpdatedAt = remote.dataUpdatedAt;
-      if(state.cars.length) state.currentCarId = state.cars[0].id;
-      state.filterCat=''; state.search=''; state.fuelSearch='';
-      _prevContentSig = _contentSig(); // reset change detection
-      saveData();
-      applyTheme();
-      setLang(state.lang);
-      renderAll();
+      if(!applyBackup(remote,{sync:false,timestamp})) return;
       showToast(cs?'Data synchronizována':'Data synchronized','success');
     }catch(e){
       console.warn('[Sync] checkForUpdate failed:', e);
@@ -5615,7 +5861,7 @@ const _sync = (function(){
   };
 })();
 
-loadData();setLang(state.lang);setupDatePickers();
+loadData();setLang(state.lang,false);setupDatePickers();
 
 // ─── FILE SYNC STARTUP ───────────────────────────────────────
 // Initialize the File System Access sync and check for newer remote data.
@@ -5675,7 +5921,11 @@ function cmpTableSort(key){
   } else {
     _cmpTableSort={key, dir:1};
   }
+  const scrollLeft=document.querySelector('.cmp-table-wrap')?.scrollLeft||0;
   renderAnalytics();
+  const table=document.querySelector('.cmp-table-wrap');
+  if(table) table.scrollLeft=scrollLeft;
+  document.getElementById('compare-sort-'+key)?.focus({preventScroll:true});
 }
 
 let csvParsedRows = []; // parsing result, awaiting confirmation
@@ -5786,7 +6036,7 @@ function csvFuelTypeToId(s){
   if(v.includes('diesel premium')) return 'dp';
   if(v.includes('diesel'))         return 'd';
   if(v.includes('lpg'))            return 'lpg';
-  if(v.includes('elektr'))         return 'elec';
+  if(v.includes('elektr') || v.includes('electric')) return 'elec';
   if(v.includes('100'))            return 'p100';
   if(v.includes('98'))             return 'p98';
   if(v.includes('95+') || v.includes('95 +')) return 'p95p';
@@ -5882,7 +6132,8 @@ function parseCsvFuel(headers, dataRows, out, errors){
   const hi = name => headers.findIndex(h=>h.toLowerCase().includes(name.toLowerCase()));
   const iDatum  = hi('datum');
   const iTyp    = hi('typ');
-  const iLitry  = hi('litrů');
+  const iEnergy = headers.findIndex(h=>h.toLowerCase().includes('kwh')&&!h.toLowerCase().includes('cena'));
+  const iLitry  = hi('litrů')>=0?hi('litrů'):iEnergy;
   const iCena   = hi('celková');
   const iTacho  = hi('tachom');
   const iPlna   = hi('plná');
@@ -5929,7 +6180,7 @@ function renderCsvPreview(type, rows, errors){
 
   const overwriteWarn = existingCount>0
     ? `<div style="margin-bottom:8px;padding:9px 13px;border-radius:var(--radius-sm);background:var(--red-dim);border:1px solid var(--red);color:var(--red);font-size:.8rem;">
-        ⚠ Importem se smažou <strong>${existingCount}</strong> stávající ${type==='records'?'záznamy':'tankování'} tohoto vozidla a nahradí se novými.
+        Importem se smažou <strong>${existingCount}</strong> stávající ${type==='records'?'záznamy':'tankování'} tohoto vozidla a nahradí se novými.
        </div>`
     : '';
 
@@ -5965,9 +6216,9 @@ function renderCsvPreview(type, rows, errors){
         <td class="td-mono">${r.date?fmtDate(r.date):'<span style="color:var(--accent)">—</span>'}</td>
         <td class="td-mono td-muted">${r.odo!=null?fmtNum(r.odo):'—'}</td>
         <td><span class="fuel-badge">${esc(fuelTypeLabel(r.fuelTypeId))}</span></td>
-        <td class="td-right td-mono">${fmtNum(r.liters,2)} l</td>
+        <td class="td-right td-mono">${fmtNum(r.liters,2)} ${fuelUnit(r)}</td>
         <td class="td-right td-mono">${fmtMoney(r.cost)}</td>
-        <td>${r.fullTank?'<span style="color:var(--green)">✔</span>':'—'}</td>
+        <td>${r.fullTank?'Ano':'—'}</td>
         <td class="td-muted">${esc(r.note||'')}</td>
         <td>${r._warn?`<span style="color:var(--accent);font-size:.7rem;">${esc(r._warn)}</span>`:''}</td>
       </tr>`).join('');
@@ -5986,39 +6237,20 @@ function confirmCsvImport(){
   if(!carId){ showToast('Vyberte vozidlo ze seznamu','error'); return; }
   if(!validRows.length){ showToast('Žádné platné řádky','error'); return; }
 
-  if(type === 'records'){
-    // Remove existing service records for this vehicle before import
-    const deletedCount = state.records.filter(r=>r.carId===carId).length;
-    state.records = state.records.filter(r=>r.carId!==carId);
-    validRows.forEach(r=>{
-      state.records.push({
-        id: uid(), carId,
-        date: r.date, odo: r.odo||0,
-        desc: r.desc, cat: r.cat,
-        qty: r.qty, price: r.price,
-        note: r.note,
-        createdAt: new Date().toISOString(),
-      });
-    });
-    showToast(`Importováno ${validRows.length} záznamů${deletedCount?` (smazáno ${deletedCount} stávajících)`:''}`, 'success');
-  } else {
-    // Remove existing fuel entries for this vehicle before import
-    const deletedCount = state.fuels.filter(f=>f.carId===carId).length;
-    state.fuels = state.fuels.filter(f=>f.carId!==carId);
-    validRows.forEach(r=>{
-      state.fuels.push({
-        id: uid(), carId,
-        date: r.date, odo: r.odo||0,
-        fuelTypeId: r.fuelTypeId,
-        liters: r.liters, cost: r.cost,
-        fullTank: r.fullTank, note: r.note,
-        createdAt: new Date().toISOString(),
-      });
-    });
-    showToast(`Importováno ${validRows.length} tankování${deletedCount?` (smazáno ${deletedCount} stávajících)`:''}`, 'success');
-  }
-
-  saveData();
+  const collection=type==='records'?'records':'fuels';
+  const remaining=state[collection].filter(row=>row.carId!==carId);
+  const deletedCount=state[collection].length-remaining.length;
+  const createdAt=new Date().toISOString();
+  const imported=validRows.map(row=>{
+    const base={id:uid(),carId,date:row.date,odo:row.odo||0,note:row.note,createdAt};
+    return collection==='records'
+      ?{...base,desc:row.desc,cat:row.cat,qty:row.qty,price:row.price}
+      :{...base,fuelTypeId:row.fuelTypeId,liters:row.liters,cost:row.cost,fullTank:row.fullTank};
+  });
+  if(!saveData({[collection]:[...remaining,...imported]})) return;
+  const label=collection==='records'?'záznamů':'tankování';
+  const replaced=deletedCount?' (smazáno '+deletedCount+' stávajících)':'';
+  showToast('Importováno '+imported.length+' '+label+replaced,'success');
   closeModal('csv-modal');
   renderAll();
 }
@@ -6107,28 +6339,7 @@ const CAR_MODELS = {
 // ─── PWA — Service Worker registration ───────────────────────
 // Only runs over HTTP/HTTPS — silently skipped on file:// so the
 // app continues to work without any changes when opened directly.
-(function registerServiceWorker() {
-  // Skip on file:// — app works fine without SW
-  if (location.protocol === 'file:') return;
-  // Skip if SW not supported
-  if (!('serviceWorker' in navigator)) return;
-  // Skip on any origin that doesn't own a mycars-sw.js
-  // (e.g. preview sandboxes, Claude, CodePen — avoids noisy 404 errors)
-  // To activate PWA: serve all three files from the same HTTP/HTTPS origin.
-  if (!['localhost', '127.0.0.1'].includes(location.hostname) &&
-      !location.hostname.endsWith('.local') &&
-      !location.hostname.endsWith('.home') &&
-      !location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)) {
-    // Not a LAN/local address — check if sw file likely exists by attempting
-    // a HEAD request before registering to avoid a console 404 warning.
-    fetch('./mycars-sw.js', { method: 'HEAD' })
-      .then(r => { if (r.ok) doRegister(); })
-      .catch(() => {}); // silently skip if not reachable
-    return;
-  }
-
-  doRegister();
-})();
+if(location.protocol!=='file:'&&'serviceWorker' in navigator) doRegister();
 
 function doRegister() {
   // Auto-reload when the new SW takes control (skipWaiting already called in SW)
@@ -6137,35 +6348,33 @@ function doRegister() {
     if (!_swRefreshing) { _swRefreshing = true; location.reload(); }
   });
 
-  window.addEventListener('load', () => {
-    // Under CSP `require-trusted-types-for 'script'` the URL passed to
-    // ServiceWorkerContainer.register() must be a TrustedScriptURL. Run it
-    // through our `mycars-html` policy; fall back to the raw string when TT
-    // is unavailable (Safari <17, etc.).
-    const swUrl = window.__mycarsTT
-      ? window.__mycarsTT.createScriptURL('./mycars-sw.js')
-      : './mycars-sw.js';
-    navigator.serviceWorker.register(swUrl)
-      .then(reg => {
-        console.log('[MyCars SW] registered, scope:', reg.scope);
+  // Under CSP `require-trusted-types-for 'script'` the URL passed to
+  // ServiceWorkerContainer.register() must be a TrustedScriptURL. Run it
+  // through our `mycars-html` policy; fall back to the raw string when TT
+  // is unavailable (Safari <17, etc.).
+  const swUrl = window.__mycarsTT
+    ? window.__mycarsTT.createScriptURL('./mycars-sw.js')
+    : './mycars-sw.js';
+  navigator.serviceWorker.register(swUrl,{updateViaCache:'none'})
+    .then(reg => {
+      console.log('[MyCars SW] registered, scope:', reg.scope);
 
-        // Show a brief toast while the update downloads, then auto-reload kicks in
-        reg.addEventListener('updatefound', () => {
-          const newWorker = reg.installing;
-          newWorker.addEventListener('statechange', () => {
-            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              showToast(
-                state.lang === 'cs'
-                  ? 'Nová verze — přenačítám…'
-                  : 'New version — reloading…',
-                'info'
-              );
-            }
-          });
+      // Show a brief toast while the update downloads, then auto-reload kicks in
+      reg.addEventListener('updatefound', () => {
+        const newWorker = reg.installing;
+        newWorker.addEventListener('statechange', () => {
+          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            showToast(
+              state.lang === 'cs'
+                ? 'Nová verze — přenačítám…'
+                : 'New version — reloading…',
+              'info'
+            );
+          }
         });
-      })
-      .catch(err => console.warn('[MyCars SW] registration failed:', err));
-  });
+      });
+    })
+    .catch(err => console.warn('[MyCars SW] registration failed:', err));
 }
 
 // ─── PWA — Install prompt ────────────────────────────────────
@@ -6186,7 +6395,7 @@ window.addEventListener('appinstalled', () => {
   const btn = document.getElementById('pwa-install-btn');
   if (btn) btn.closest('.settings-card').style.display = 'none';
   showToast(
-    state.lang === 'cs' ? 'Aplikace nainstalována! ✓' : 'App installed! ✓',
+    state.lang === 'cs' ? 'Aplikace nainstalována' : 'App installed',
     'success'
   );
 });
@@ -6226,7 +6435,12 @@ function clearSearchInput() {
 }
 function triggerImportFile() { document.getElementById('import-file').click(); }
 function triggerImportCsvFile() { document.getElementById('import-csv-file').click(); }
-function setFilterCat(val) { state.filterCat = val; state.page = 1; renderRecords(); }
+function setFilterCat(val){
+  state.filterCat=val;
+  state.page=1;
+  renderRecords();
+  document.getElementById('records-history-category')?.focus({preventScroll:true});
+}
 function setTireReminders(checked) { state.settings.tireReminders = checked; saveData(); renderPage(); }
 
 // ── Notifications ───────────────────────────────────────────────
@@ -6373,8 +6587,7 @@ function checkAndNotifyReminders(){
     const payload = _reminderNotifyPayload(rem);
     if(!payload) continue;
     const carLabel = car ? `${car.make||''} ${car.model||car.name||''}`.trim() : '';
-    const prefix = payload.sc === 'due' ? '⚠ ' : '⏰ ';
-    const title = `${prefix}${rem.name||(cs?'Připomínka':'Reminder')}`;
+    const title = t(payload.sc==='due'?'overdue':'due_soon')+' · '+(rem.name||(cs?'Připomínka':'Reminder'));
     const bodyParts = [];
     if(carLabel) bodyParts.push(carLabel);
     if(payload.body) bodyParts.push(payload.body);
@@ -6395,15 +6608,79 @@ function checkAndNotifyReminders(){
   }
   if(dirty) saveData();
 }
-function setFuelSearchVal(val) { state.fuelSearch = val; state.fuelPage = 1; renderFuelPage(); }
-function setRecordsSearch(val) { state.search = val; state.page = 1; renderRecords(); }
+function updateHistorySearch(input,kind){
+  const start=input.selectionStart;
+  const end=input.selectionEnd;
+  if(kind==='fuel'){
+    state.fuelSearch=input.value;
+    state.fuelPage=1;
+    renderFuelPage();
+  }else{
+    state.search=input.value;
+    state.page=1;
+    renderRecords();
+  }
+  restoreSearchFocus(input.id,start,end);
+}
+
+function restoreSearchFocus(id,start,end){
+  const replacement=document.getElementById(id);
+  if(replacement&&document.activeElement!==replacement){
+    replacement.focus({preventScroll:true});
+    replacement.setSelectionRange(start,end);
+  }
+}
 function acHide(field) {
   const list = document.getElementById('ac-' + field + '-list');
   setTimeout(() => { if (list) list.style.display = 'none'; }, 150);
 }
 
+// A short tap still opens the fleet card. Only a deliberate left swipe removes a vignette.
+let vignetteSwipe=null;
+let suppressVignetteClick=false;
+function clearVignetteSwipe(){
+  vignetteSwipe?.row.style.removeProperty('--vignette-swipe');
+  vignetteSwipe=null;
+}
+document.addEventListener('pointerdown',event=>{
+  suppressVignetteClick=false;
+  clearVignetteSwipe();
+  if(event.pointerType!=='touch'||!event.isPrimary||event.target.closest('button')) return;
+  const row=event.target.closest('[data-vignette-car]');
+  if(row) vignetteSwipe={row,id:event.pointerId,x:event.clientX,y:event.clientY};
+});
+document.addEventListener('pointermove',event=>{
+  if(vignetteSwipe?.id!==event.pointerId) return;
+  const dx=event.clientX-vignetteSwipe.x;
+  const dy=event.clientY-vignetteSwipe.y;
+  if(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)){
+    clearVignetteSwipe();
+    return;
+  }
+  vignetteSwipe.row.style.setProperty('--vignette-swipe',Math.max(-24,Math.min(0,dx/3))+'px');
+});
+document.addEventListener('pointercancel',event=>{
+  if(vignetteSwipe?.id===event.pointerId) clearVignetteSwipe();
+});
+document.addEventListener('pointerup',event=>{
+  if(vignetteSwipe?.id!==event.pointerId) return;
+  const {row,x,y}=vignetteSwipe;
+  clearVignetteSwipe();
+  const dx=x-event.clientX;
+  if(row.isConnected&&dx>=64&&dx>1.5*Math.abs(y-event.clientY)){
+    suppressVignetteClick=true;
+    removeVignette(row.dataset.vignetteCar);
+  }
+});
+
 // ── Click dispatcher ─────────────────────────────────────────
 document.addEventListener('click', function _clickDispatch(e) {
+  if(suppressVignetteClick&&e.detail>0){
+    suppressVignetteClick=false;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   const el = e.target.closest('[data-action]');
   if (!el) return;
   if (el.dataset.stopPropagation) e.stopPropagation();
@@ -6411,6 +6688,12 @@ document.addEventListener('click', function _clickDispatch(e) {
   switch (d.action) {
     // Navigation
     case 'showPage':            showPage(d.page); break;
+    case 'openMobileSheet':     openMobileSheet(d.id); break;
+    case 'mobileAddEntry':      mobileAddEntry(d.id); break;
+    case 'mobileNavigate':
+      el.closest('dialog').close();
+      showPage(d.page);
+      break;
     // Modals — open
     case 'openCarEdit':         openCarEdit(d.id); break;
     case 'openFuelModal':       openFuelModal(d.id); break;
@@ -6437,6 +6720,7 @@ document.addEventListener('click', function _clickDispatch(e) {
     case 'deleteFuel':          deleteFuel(d.id); break;
     case 'deleteRecord':        deleteRecord(d.id); break;
     case 'deleteReminder':      deleteReminder(d.id); break;
+    case 'removeVignette':      removeVignette(d.id); break;
     case 'deleteJob':           deleteJob(d.id); break;
     case 'confirmDeleteAll':         confirmDeleteAll(); break;
     case 'confirmDeleteOperational': confirmDeleteOperational(); break;
@@ -6452,9 +6736,6 @@ document.addEventListener('click', function _clickDispatch(e) {
     case 'convertJobToRecord':  convertJobToRecord(d.id); break;
     case 'addJobTask':          addJobTask(); break;
     case 'removeJobModalTask':  removeJobModalTask(Number(d.idx)); break;
-    case 'toggleJobSection':    toggleJobSection(d.id); break;
-    case 'toggleArchiveSection':      toggleArchiveSection(); break;
-    case 'toggleRemindersSuspended':  toggleRemindersSuspended(); break;
     // Data
     case 'exportData':          exportData(); break;
     case 'triggerImportFile':   triggerImportFile(); break;
@@ -6477,13 +6758,15 @@ document.addEventListener('click', function _clickDispatch(e) {
     case 'cmpTableSort':        cmpTableSort(d.key); break;
     case 'switchCar':           switchCar(d.id); break;
     // UI toggles
-    case 'toggleSidebar':       toggleSidebar(); break;
     case 'toggleSearchOverlay': toggleSearchOverlay(); break;
     case 'clearSearchOverlay':  clearSearchOverlay(); break;
     case 'clearSearchInput':    clearSearchInput(); break;
     case 'closeCswMenu':        closeCswMenu(); break;
     case 'toggleCswMenu':       toggleCswMenu(); break;
-    case 'toggleChartTooltip':  toggleChartTooltip(el); break;
+    case 'selectAnalyticsMonth': selectAnalyticsMonth(el); break;
+    case 'toggleConsumptionTrend': toggleConsumptionTrend(el); break;
+    case 'selectConsumptionPoint': selectConsumptionPoint(el); break;
+    case 'stepConsumptionPoint': stepConsumptionPoint(el); break;
     case 'toggleEditSection':   toggleEditSection(d.id); break;
     case 'noteTab':             setNoteTab(d.mode); break;
     // Settings
@@ -6529,9 +6812,9 @@ document.addEventListener('input', function _inputDispatch(e) {
   switch (el.dataset.oninput) {
     case 'handleGlobalSearch':     handleGlobalSearch(el.value); break;
     case 'handleGlobalSearchSync': handleGlobalSearch(el.value); syncDesktopSearch(el.value); break;
-    case 'setFuelSearch':          setFuelSearchVal(el.value); break;
-    case 'setRecordsSearch':       setRecordsSearch(el.value); break;
-    case 'setDiarySearch':         setDiarySearch(el.value); break;
+    case 'setFuelSearch':          if(!e.isComposing) updateHistorySearch(el,'fuel'); break;
+    case 'setRecordsSearch':       if(!e.isComposing) updateHistorySearch(el,'records'); break;
+    case 'setDiarySearch':         if(!e.isComposing) setDiarySearch(el); break;
     case 'acFilter':               acFilter(el.dataset.field); break;
     case 'validateSpeedIndex':     validateSpeedIndex(el); break;
     case 'updateJobModalTask':     updateJobModalTask(Number(el.dataset.idx), el.value); break;

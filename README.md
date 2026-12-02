@@ -1,6 +1,6 @@
 # MyCars — Vehicle Maintenance Tracker
 
-**Version:** 3.20.1 · **Build:** 20261202-001
+**Version:** 3.21.0 · **Build:** 20261202-008
 **Author:** kraah  
 **License:** GNU GPL v3 (with §7 attribution requirement — see `LICENSE`)  
 **Live:** https://kraah4.github.io/MyCars/MyCars.html  
@@ -16,6 +16,15 @@ The app entry point is `MyCars.html` (markup + styles) with all logic in `mycars
 
 ---
 
+## What's new in 3.21.0
+
+- **Analytics** adds a per-vehicle consumption trend and selectable monthly expense details. The monthly chart displays refunds below zero.
+- **Statistics** use the same definition of recorded months in Overview and Comparison. Litres and kWh are calculated separately, mileage periods end today, and the Diary shows each item’s extended cost (quantity × unit price).
+- **Motorway vignettes** can be removed from a reminder by button or left swipe. The vehicle detail uses a text **Edit** button, and interface labels and notifications use plain text and icons.
+- **Responsive layout and Glass** keep charts and comparison tables independently scrollable and use solid backgrounds where controls overlap content.
+
+Find the installed version and build in **Settings → About**.
+
 ## Quick Start
 
 ### Online (GitHub Pages)
@@ -29,9 +38,9 @@ Open **https://kraah4.github.io/MyCars/MyCars.html** in any browser.
 ### Local
 
 1. Open `MyCars.html` in any modern browser (Chrome, Firefox, Safari, Edge, Vivaldi)
-2. Click **Add vehicle** in the left sidebar
+2. Open **Fleet** (labelled **Cars** on mobile) and select **Add vehicle**
 3. Fill in make, model, and fuel type — all other fields are optional
-4. Start adding service records (**New record**) and fuel entries (**New fuel entry**)
+4. Start adding service records (**New record**) and fuel entries (**New fuel entry**). On mobile, use **Add** in the bottom navigation.
 
 > **Note:** Service Worker (offline cache) only activates over HTTP/HTTPS. When opening the file directly via `file://`, the app works fully but without offline caching.
 
@@ -43,12 +52,12 @@ The app supports both **Czech** and **English** — switch via Settings → Inte
 
 | Page | Description |
 | --- | --- |
-| **Fleet** | Vehicle cards split into **Active vehicles** and a collapsible **Archive** section (sold / decommissioned cars). Cards show document pills, current service/job badges and — for vehicles *For sale* — the asking price and listing link |
+| **Fleet** | Vehicle cards split into **Active vehicles** and a collapsible **Archive** section (sold / decommissioned cars). Cards show document and service status. Asking price and listing link are available in the vehicle details. |
 | **Dashboard** | Vehicle status, document expiry alerts, last refuel, key statistics including km driven in the current calendar year, and a **Notes** card with the vehicle's Markdown-formatted notes (shown only when notes exist) |
 | **Records** | Service records with 5 summary stat cards, full-text search, category filter |
 | **Diary** | Unified chronological timeline of every event across all vehicles — service records, fuel entries, job lifecycle (created / done / cancelled) and vehicle lifecycle (acquired / decommissioned / sold). Grouped by month with sticky headers, full-text search, and multi-select category chips. See the *Diary* section below |
-| **Fuel log** | Fuel entries with per-tank consumption, average price/litre |
-| **Analytics** | Expense charts, monthly trends, and categorized stats (Costs, Service, Fuel). **Comparison tab** ranks all vehicles by avg. consumption, cost/km, avg. monthly cost, avg. service cost, total cost, and mileage; includes a full detail comparison table |
+| **Fuel log** | Fuel and charging entries with consumption and average unit price, calculated separately for litres and kWh |
+| **Analytics** | Expense charts, per-vehicle consumption trends, and categorized statistics. **Comparison** ranks vehicles by consumption, cost per km, monthly and total costs, and mileage. The detailed table scrolls horizontally. |
 | **Reminders** | Km-based and date-based reminders with status indicators; suspended vehicles (storage / in restoration) are folded into their own collapsible section, decommissioned ones are hidden |
 | **Service** | Planned-service work orders (jobs) — see the *Service & planned jobs* section below |
 | **Data management** | File sync setup, JSON export/import, CSV import, and data deletion (operational or full reset). Dangerous operations are visually separated in a "Danger zone" section |
@@ -68,8 +77,8 @@ The app supports both **Czech** and **English** — switch via Settings → Inte
 | Fuel type | yes | Petrol / Diesel / LPG / Electric / Hybrid / PHEV |
 | Status | yes | One of 6 values — see *Vehicle status* below |
 | Classification | no | Standard / Youngtimer / Historic / Veteran — see *Vehicle classification* below |
-| Asking price | conditional | Only shown for *For sale* — displayed as a pill on the fleet card |
-| Listing URL | conditional | Only shown for *For sale* — clickable “Listing ↗” pill on the fleet card |
+| Asking price | conditional | Only shown for *For sale* — displayed in the vehicle detail |
+| Listing URL | conditional | Only shown for *For sale* — available via **Listing** in the vehicle detail |
 | Starting odometer | no | Baseline km for driven distance calculations |
 | Acquisition date | no | Date the vehicle was purchased |
 | Decommission date | no | Date the vehicle was retired (auto-filled to today when archived if missing) |
@@ -88,7 +97,7 @@ The status drives where the vehicle appears in the Fleet view (active vs. archiv
 | **Operational** | active | Daily driver — full participation in Fleet, Reminders, Service |
 | **In storage** | active (suspended) | Temporarily off the road — folded under *Suspended* in Reminders |
 | **In restoration** | active (suspended) | Being restored — same handling as *In storage* |
-| **For sale** | active | Adds the *Asking price* and *Listing URL* fields, shown as pills on the fleet card |
+| **For sale** | active | Adds the *Asking price* and *Listing URL* fields, shown in the vehicle detail |
 | **Sold** | archive | Hidden from active fleet — appears in the collapsible *Archive* section |
 | **Decommissioned** | archive | Same archive handling — also used for totalled / scrapped cars |
 
@@ -178,18 +187,20 @@ All calculations are centralised in shared helper functions so every page (Dashb
 
 ### Average fuel consumption — full-tank method
 
-The app uses the **full-tank method** rather than a simple total-litres ÷ total-km ratio.
+Liquid fuel and electricity use separate units and calculation intervals.
 
-#### Algorithm
+1. For each vehicle and unit, sort positive quantities with a valid odometer by odometer, then by date.
+2. For each consecutive pair of full refuels or charges, sum quantities after the first entry up to and including the second. Partial fills and charges count within the interval.
+3. Divide the quantity by the distance and multiply by 100. Intervals shorter than 5 km and liquid fuel intervals above 40 l/100 km are excluded.
+4. The weighted average is the sum of quantities in accepted intervals divided by their total distance, multiplied by 100. In a plug-in hybrid, the distance is the vehicle's whole distance in each interval.
 
-1. Filter fuel entries where `fullTank = true` **and** `odo > 0`, sorted by odometer.
-2. For each consecutive pair of full-tank entries `[A, B]` where `B.odo − A.odo ≥ 5 km`:
-   - `kmDiff = B.odo − A.odo`
-   - `liters = sum of all fuel entries with odo > A.odo AND odo ≤ B.odo`
-   - `consumption = liters / kmDiff × 100` (l/100 km)
-   - Segments with consumption **> 40 l/100 km** are discarded as data errors
-3. Average consumption = **weighted average**: `totalLitres / totalKm × 100` (between first and last full fill)
-   — robust against outlier short segments that would skew an arithmetic mean.
+### Consumption trend (Analytics)
+
+In **Analytics → Overview**, select one vehicle and open **Avg. consumption** using the card marked with a coloured lower-right corner. The chart opens below the card.
+
+- Each point shows consumption for a dated interval between full refuels or charges. Select a point to see its dates, quantity and distance, or use the previous and next measurement buttons.
+- Starting with the fifth dated measurement, the trend shows the total quantity divided by the total distance over the five most recent plotted intervals, multiplied by 100.
+- Liquid fuel (l/100 km) and electricity (kWh/100 km) have separate charts. The vehicle switcher controls which vehicle is plotted.
 
 ### Cost per km
 
@@ -207,15 +218,13 @@ costPerKm = (serviceCost + fuelCost) ÷ kmDriven
 fuelCostPerKm = totalFuelCost ÷ kmDriven
 ```
 
-### Average price per litre
+### Average unit price
 
-```text
-avgPricePerLitre = totalFuelCost ÷ totalLitres
-```
+Total cost divided by total quantity, calculated separately for litres and kWh using entries with both a positive quantity and a recorded price.
 
 ### Monthly averages
 
-`monthCount` = number of calendar months that contain at least one record or fuel entry.
+`monthCount` = number of distinct calendar months containing at least one dated record or fuel entry, including purchase records. Monthly cost averages use dated expenses. The Overview includes the purchase in its overall monthly average. Comparison uses operating costs for its overall monthly average.
 
 ```text
 avgPerMonth      = totalCost ÷ monthCount         (incl. vehicle purchase)
@@ -230,21 +239,24 @@ avgKmPerYear     = kmDriven ÷ (monthCount ÷ 12)
 kmThisYear = maxOdo(current year) − maxOdo(before Jan 1 of current year)
 ```
 
-- Takes the highest odometer reading from all records and fuel entries dated within the current year
-- Subtracts the highest odometer reading from before January 1 of the current year as the baseline (falls back to the vehicle’s starting odometer if no earlier readings exist)
+- Takes the highest dated odometer reading from January 1 through today.
+- Uses the higher of the vehicle’s starting odometer and the highest recorded reading before January 1 as the baseline.
+- Comparison applies the same method to the 12 months ending today. The result estimates the distance when the readings do not fall exactly at the boundaries.
 - Displayed on the **Dashboard** stat cards and in the **Analytics → Overview → Vehicles** section; for multi-vehicle selections the values are summed
 
 ### Monthly chart (Analytics)
 
-- Y-axis scales to the highest **service + fuel** month (vehicle purchase excluded)
+- Y-axis scales to the plotted service and fuel amounts. Net refunds in either category extend below zero. Vehicle purchase is excluded.
 - Red bars = service expenses · Blue bars = fuel expenses
 - Dashed line = monthly average (service + fuel)
-- "Service+fuel (12m)" total in the chart header = rolling 12-month sum, no vehicle purchase
-- Hover (desktop) or tap (mobile) a bar to see the monthly breakdown including top 3 service items
+- The chart shows up to 12 months with recorded service or fuel costs, excluding vehicle purchases. The total and average refer to the displayed months.
+- Select a month by mouse, touch or keyboard to see its service and fuel breakdown and up to three service items below the chart.
 
 ---
 
 ## Reminders
+
+On **Fleet**, **Dashboard**, or **Reminders**, use **Remove** on a motorway vignette alert or swipe the alert left on a touch screen. Confirming clears the saved expiry and warning threshold for that vehicle. Any expense entered separately stays in the vehicle history.
 
 Two reminder types:
 
@@ -343,7 +355,7 @@ A ready-to-import demo dataset lives in [`mycars_showcase_data.json`](mycars_sho
 
 It also includes four sample **jobs** spanning *planned*, *in_progress* and *done* statuses, plus the matching reminders.
 
-To try it: **Settings → Import backup → select `mycars_showcase_data.json`**.
+To try it, open **Data management → Import data (JSON)** and select `mycars_showcase_data.json`.
 
 > ⚠️ Import is destructive — it overwrites your current data. Export a backup first if needed.
 
@@ -485,7 +497,7 @@ Datum,Stav tachometru,Popis,Součástky,Jednotková cena,Celková cena,Kategorie
 | `Elektřina`, `Electricity` | Electric |
 | *(unknown or empty)* | Natural 95 (default) |
 
-> **Important for consumption accuracy:** Mark entries as full tank (`Plná nádrž: Ano`) wherever possible. The app's full-tank method only creates consumption segments between full fills — entries without this flag are included in litre totals but do not anchor new segments.
+> Use `Plná nádrž: Ano` for a full refuel or charge. Partial refuels and charges contribute to interval quantities. Enter electrical energy in kWh. For electric rows the CSV can use a kWh quantity heading.
 
 #### Example (fuel entries)
 
@@ -506,7 +518,7 @@ Datum,Typ paliva,Tankováno litrů,Cena za litr,Celková cena,Stav tachometru,Km
 | Vehicle purchase | Records in "Vehicle purchase" category | Hidden if zero |
 | Cost per km | (service + fuel) ÷ km driven | Excludes purchase |
 | Fuel cost per km | fuel cost ÷ km driven | |
-| Avg consumption | Full-tank method | l/100 km |
+| Avg consumption | Full-tank method | l/100 km or kWh/100 km. Select one vehicle to open its trend. |
 | Avg / month | total ÷ active months | Incl. purchase |
 | Service / month | service ÷ active months | |
 | Fuel / month | fuel ÷ active months | |
@@ -525,13 +537,11 @@ Datum,Typ paliva,Tankováno litrů,Cena za litr,Celková cena,Stav tachometru,Km
 | **Fonts** | Outfit + JetBrains Mono (Google Fonts CDN) |
 | **Protocol** | Works over `file://` and HTTP/HTTPS |
 | **Languages** | Czech / English |
-| **Themes** | Dark (default) · Light · Glass/Frosted — toggle in Settings, persisted in `localStorage` |
-| **Mobile** | Responsive — sidebar becomes slide-in drawer on screens ≤ 768px; modals become bottom sheets on screens ≤ 600px |
-| **Touch targets** | Minimum 44 × 44 px on all interactive elements |
-| **WCAG** | Text contrast ratios ≥ 4.5:1 on all three themes |
+| **Themes** | Dark (default), Light and Glass. Glass uses tinted cards over a gradient and solid backgrounds for sticky controls, menus and dialogs. Change theme in Settings. |
+| **Mobile** | Bottom navigation with **Add** and **More** on screens ≤ 768 px. Form dialogs become bottom sheets on screens ≤ 600 px. |
 | **PWA** | Installable on iOS 16.4+ (Safari → Add to Home Screen) and Android/Chrome |
 | **Service Worker** | Cache-first, offline-capable after first load; update detection with in-app toast notification |
-| **Codebase** | `MyCars.html` (shell, styles) + `mycars.js` (logic, ~6 550 lines) + `mycars-sw.js` (service worker) |
+| **Codebase** | `MyCars.html` (shell, styles) + `mycars.js` (logic) + `mycars-sw.js` (service worker) |
 
 ### localStorage data structure
 
@@ -642,15 +652,23 @@ The `settings` object inside the stored JSON:
 
 The Service Worker (`mycars-sw.js`) uses a **cache-first** strategy for the app shell.
 
-- On first load over HTTPS, `MyCars.html` and `manifest.json` are cached.
-- Subsequent loads are served instantly from cache — no network required.
-- The browser checks `mycars-sw.js` for changes on every navigation. When the file changes (e.g. after a new release), the new SW installs in the background and purges the old cache.
-- The app displays a toast: *"Update available — close and reopen the app"*.
-- After closing all tabs and reopening, the new version is active.
+- On first successful service worker installation, `MyCars.html`, `mycars.js` and `manifest.json` are cached for offline use.
+- When the browser detects an updated worker, the worker refreshes the app cache and takes control. Open app pages reload when control changes.
 
-**For developers:** Bump `CACHE_NAME` in `mycars-sw.js` with every release (e.g. `mycars-v5` → `mycars-v6`). This ensures stale caches are purged on all devices.
+**For developers:** Update `APP_VERSION` and `APP_BUILD` in `mycars.js`, the release metadata in this README and `mycars-sw.js`, and the service worker’s `CACHE_NAME` for every release. The build identifier uses `YYYYMMDD-NNN` (date plus the build sequence for that date).
 
 ---
+
+## Regression tests
+
+Run `node tests/regression.test.cjs` to test local saves, record conversion,
+backup validation, folder sync, statistics, and consumption chart interactions using simulated browser APIs. No packages
+are required.
+
+Run `python tests/responsive.test.py` with PySide6 and Qt WebEngine installed to
+check layout from 320 to 1280 CSS pixels, including short windows. The suite
+uses a temporary browser profile with showcase data and loads the app from
+disk. Set `QT_QPA_PLATFORM=offscreen` to run it without a desktop session.
 
 ## License
 

@@ -1,10 +1,10 @@
 /**
  * MyCars — Service Worker
- * Version: 3.20.1 · Build: 20261202-001
+ * Version: 3.21.0 · Build: 20261202-008
  *
- * Strategy: Cache-first for the app shell (HTML, SW itself).
- * On activation, old caches are purged so updates take effect
- * as soon as the user closes all tabs and reopens the app.
+ * Strategy: Cache-first for the app shell (HTML, JavaScript and manifest).
+ * When an update activates, old app caches are purged and open pages
+ * reload after the new worker takes control.
  *
  * Data lives in localStorage — the SW never touches it.
  * Network requests (Google Fonts) are handled with a
@@ -12,7 +12,7 @@
  * after the first visit.
  */
 
-const CACHE_NAME = 'mycars-v48';
+const CACHE_NAME = 'mycars-v62';
 const FONTS_CACHE = 'mycars-fonts-v1';
 // Maximum age of a cached Google Fonts response before it must be re-validated
 // from the network (mitigates serving a compromised cached asset indefinitely).
@@ -29,7 +29,7 @@ const APP_SHELL = [
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
+      .then(cache => cache.addAll(APP_SHELL.map(path => new Request(new URL(path, self.location.href), { cache: 'reload' }))))
       .then(() => self.skipWaiting()) // activate immediately
   );
 });
@@ -49,6 +49,7 @@ self.addEventListener('activate', event => {
 
 // ── Fetch: serve from cache, fall back to network ────────────
 self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
   // Google Fonts: network-first with bounded cache TTL.
@@ -93,11 +94,11 @@ self.addEventListener('fetch', event => {
 
   // App shell: cache-first
   event.respondWith(
-    caches.match(event.request)
+    caches.open(CACHE_NAME).then(cache => cache.match(event.request))
       .then(cached => cached || fetch(event.request)
         .then(response => {
           // Cache any new same-origin resource we fetch
-          if (url.origin === self.location.origin) {
+          if (response.ok && url.origin === self.location.origin) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
           }
