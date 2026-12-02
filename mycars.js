@@ -528,8 +528,7 @@ function getDateTriple(prefix){
   if(!d&&!m&&!y)return'';
   if(!d||!m||!y)return null; // incomplete
   const iso=`${y.padStart(4,'0')}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-  const dt=new Date(iso+'T12:00:00');
-  return isNaN(dt.getTime())?null:iso;
+  return _vDate(iso);
 }
 
 // ── DATEPICKER LOGIC ─────────────────────────────────────────
@@ -753,23 +752,21 @@ function calcConsumptions(carId){
     if(liters<=0) continue;
     const val=liters/kmDiff*100;
     if(val>_MAX_CONS) continue; // implausibly high value → data error, skip
-    result.push({odo:fullFuels[i].odo,val});
+    result.push({odo:fullFuels[i].odo,val,liters,kmDiff});
   }
   return result;
 }
+function weightedConsumption(segments){
+  let liters=0;
+  let km=0;
+  for(const segment of segments){
+    liters+=segment.liters;
+    km+=segment.kmDiff;
+  }
+  return km>0?liters/km*100:0;
+}
 function avgConsumptionVal(carId){
-  // Weighted average (correct full-tank method): total litres ÷ total km between
-  // the first and last full tank — robust against short segments.
-  const allFuels=getCarFuels(carId);
-  const fullFuels=[...allFuels].filter(f=>f.fullTank&&f.odo>0).sort((a,b)=>a.odo-b.odo);
-  if(fullFuels.length<2) return 0;
-  const firstOdo=fullFuels[0].odo;
-  const lastOdo=fullFuels[fullFuels.length-1].odo;
-  const kmTotal=lastOdo-firstOdo;
-  if(kmTotal<_MIN_SEG_KM) return 0;
-  const litersTotal=allFuels.filter(f=>f.odo>firstOdo&&f.odo<=lastOdo)
-                            .reduce((s,f)=>s+(f.liters||0),0);
-  return litersTotal>0?litersTotal/kmTotal*100:0;
+  return weightedConsumption(calcConsumptions(carId));
 }
 function getMaxOdo(carId){
   const recs=getCarRecords(carId); const fuels=getCarFuels(carId);
@@ -898,7 +895,7 @@ function _vStr(v,max){
 function _vDate(v){
   if(typeof v!=='string'||!_ISO_DATE_RE.test(v)) return null;
   const d=new Date(v+'T00:00:00Z');
-  return isNaN(d.getTime()) ? null : v;
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10)===v ? v : null;
 }
 // _vTime: HH:MM (24h, 00:00–23:59). Optional value → null. Rendered raw in the
 // reminder card; the regex rejects any input outside the strict form.
@@ -2733,10 +2730,8 @@ function renderAnalytics(){
   const avgPricePerLiter=totalLiters>0?fuelCost/totalLiters:0;
   // Average consumption — exact full-tank method for a single car, weighted average for multiple
   const singleCarId=(state.analyticsCarId&&state.analyticsCarId!=='__all__')?state.analyticsCarId:null;
-  const avgC=singleCarId
-    ?avgConsumptionVal(singleCarId)
-    :(kmDriven>0&&totalLiters>0?totalLiters/kmDriven*100:0);
   const consumptions=singleCarId?calcConsumptions(singleCarId):[];
+  const avgC=weightedConsumption(singleCarId?consumptions:selectedCars.flatMap(c=>calcConsumptions(c.id)));
 
   // Monthly data
   // Monthly service (excluding vehicle purchase)
@@ -3904,8 +3899,9 @@ function saveFuel(){
   const fullTank=document.getElementById('f-full').checked;
   const note=document.getElementById('f-note').value.trim();
   if(!date)errors.push(t('date')+': neplatné nebo neúplné datum');
-  if(!liters)errors.push(t('liters')+': '+t('required_field'));
-  if(!cost)errors.push(t('total_price')+': '+t('required_field'));
+  const positiveNumber=state.lang==='cs'?'zadejte kladné číslo':'enter a positive number';
+  if(!Number.isFinite(liters)||liters<=0)errors.push(t('liters')+': '+positiveNumber);
+  if(!Number.isFinite(cost)||cost<=0)errors.push(t('total_price')+': '+positiveNumber);
   if(errors.length){document.getElementById('fuel-errors').innerHTML=errors.map(e=>`<div class="form-error">${e}</div>`).join('');return;}
   if(state.editingFuelId){
     const idx=state.fuels.findIndex(f=>f.id===state.editingFuelId);
@@ -4748,6 +4744,15 @@ function importData(e){
   reader.onload=ev=>{
     try{
       const raw=safeJsonParse(ev.target.result);
+      // Legacy backups have no schema or jobs, but still contain the core collections.
+      const requiredCollections=['cars','records','fuels'];
+      const optionalCollections=['reminders','jobs'];
+      const isCollection=value=>Array.isArray(value)&&value.length<=MAX_ARR_LEN&&
+        value.every(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry));
+      if(!raw||!requiredCollections.every(key=>isCollection(raw[key]))||
+         !optionalCollections.every(key=>!Object.hasOwn(raw,key)||isCollection(raw[key]))){
+        throw new Error('Invalid MyCars backup structure');
+      }
       // Forward-compat check — if the backup was produced by a newer version
       // (higher schema), warn the user that their installation is out of date
       // and some data may not load correctly (e.g. a new car status falls back
@@ -5771,7 +5776,7 @@ function csvDateToISO(s){
   if(!s || !s.trim()) return null;
   const m = s.trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
   if(!m) return null;
-  return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+  return _vDate(`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`);
 }
 
 // Map textual fuel type to internal id
@@ -5797,7 +5802,11 @@ function parseCSV(text){
     let cur = '', inQ = false;
     for(let i=0; i<line.length; i++){
       const ch = line[i];
-      if(ch==='"'){ inQ=!inQ; continue; }
+      if(ch==='"'){
+        if(inQ&&line[i+1]==='"'){ cur+='"'; i++; }
+        else inQ=!inQ;
+        continue;
+      }
       if(ch===',' && !inQ){ row.push(cur.trim()); cur=''; continue; }
       cur += ch;
     }
@@ -5883,6 +5892,10 @@ function parseCsvFuel(headers, dataRows, out, errors){
     const liters  = parseCzNum(row[iLitry]);
     const cost    = parseCzNum(row[iCena]);
     if(!liters && !cost){ errors.push(`Řádek ${i+2}: chybí data — přeskočen`); return; }
+    if(!Number.isFinite(liters)||!Number.isFinite(cost)||liters<0||cost<0){
+      errors.push(`Řádek ${i+2}: neplatné množství nebo cena — přeskočen`);
+      return;
+    }
 
     const plna = (row[iPlna]||'').trim().toLowerCase();
 
