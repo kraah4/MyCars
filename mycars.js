@@ -4707,7 +4707,8 @@ function deleteReminder(id){state.reminders=state.reminders.filter(r=>r.id!==id)
 // ─── IMPORT / EXPORT ─────────────────────────────────────────
 // Backup schema version. Bump when the shape changes (adding/removing top-level fields).
 const BACKUP_SCHEMA_VERSION = 2;
-const APP_VERSION = '3.20.0';
+const APP_VERSION = '3.20.1';
+const APP_BUILD = '20261202-001';
 
 function exportData(){
   const now=new Date();
@@ -5194,8 +5195,8 @@ function renderSettings(){
         <div class="section-title">${cs?'O aplikaci':'About'}</div>
         <div class="settings-card settings-col-card">
           <div class="settings-info-row"><span>${cs?'Aplikace':'Application'}</span><span>MyCars</span></div>
-          <div class="settings-info-row"><span>${cs?'Verze':'Version'}</span><span>3.20.0</span></div>
-          <div class="settings-info-row"><span>Build</span><span style="font-family:var(--font-mono)">20260930-001</span></div>
+          <div class="settings-info-row"><span>${cs?'Verze':'Version'}</span><span>${APP_VERSION}</span></div>
+          <div class="settings-info-row"><span>Build</span><span style="font-family:var(--font-mono)">${APP_BUILD}</span></div>
           <div class="settings-info-row"><span>${cs?'Autor':'Author'}</span><span>kraah</span></div>
           <div class="settings-info-row"><span>${cs?'Úložiště':'Storage'}</span><span>localStorage · mycars_v3</span></div>
           ${(()=>{
