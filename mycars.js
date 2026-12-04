@@ -5166,8 +5166,8 @@ function deleteReminder(id){state.reminders=state.reminders.filter(r=>r.id!==id)
 // ─── IMPORT / EXPORT ─────────────────────────────────────────
 // Backup schema version. Bump when the shape changes (adding/removing top-level fields).
 const BACKUP_SCHEMA_VERSION = 2;
-const APP_VERSION = '3.22.0';
-const APP_BUILD = '20261204-013';
+const APP_VERSION = '3.22.1';
+const APP_BUILD = '20261204-014';
 
 function exportData(){
   const now=new Date();
@@ -6604,9 +6604,15 @@ function doRegister() {
   const swUrl = window.__mycarsTT
     ? window.__mycarsTT.createScriptURL('./mycars-sw.js')
     : './mycars-sw.js';
-  navigator.serviceWorker.register(swUrl,{updateViaCache:'none'})
+  return navigator.serviceWorker.register(swUrl,{updateViaCache:'none'})
     .then(reg => {
       console.log('[MyCars SW] registered, scope:', reg.scope);
+      document.addEventListener('visibilitychange', () => {
+        if(document.visibilityState!=='visible'||reg.installing||activeFormDialog) return;
+        const page=state.currentPage;
+        if(page==='vehicle-edit'||page==='vehicle-wizard'||(page==='records'&&state.selectedRecordId)) return;
+        reg.update().catch(() => {}); // The installed worker keeps serving the app when offline.
+      });
 
       // Show a brief toast while the update downloads, then auto-reload kicks in
       reg.addEventListener('updatefound', () => {

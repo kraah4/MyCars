@@ -1,6 +1,6 @@
 /**
  * MyCars — Service Worker
- * Version: 3.21.0 · Build: 20261202-008
+ * Version: 3.22.1 · Build: 20261204-014
  *
  * Strategy: Cache-first for the app shell (HTML, JavaScript and manifest).
  * When an update activates, old app caches are purged and open pages
@@ -12,7 +12,7 @@
  * after the first visit.
  */
 
-const CACHE_NAME = 'mycars-v62';
+const CACHE_NAME = 'mycars-v77';
 const FONTS_CACHE = 'mycars-fonts-v1';
 // Maximum age of a cached Google Fonts response before it must be re-validated
 // from the network (mitigates serving a compromised cached asset indefinitely).
@@ -24,13 +24,23 @@ const APP_SHELL = [
   './mycars.js',
   './manifest.json',
 ];
+const APP_ICONS = [
+  './icons/apple-touch-icon.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+];
 
 // ── Install: pre-cache app shell ─────────────────────────────
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL.map(path => new Request(new URL(path, self.location.href), { cache: 'reload' }))))
-      .then(() => self.skipWaiting()) // activate immediately
+    caches.open(CACHE_NAME).then(async cache => {
+      const request = path => new Request(new URL(path, self.location.href), { cache: 'reload' });
+      await cache.addAll(APP_SHELL.map(request));
+      // Icons can be fetched on demand if they were unavailable during this update.
+      await Promise.allSettled(APP_ICONS.map(path => cache.add(request(path))));
+      await self.skipWaiting();
+    })
   );
 });
 
@@ -40,7 +50,7 @@ self.addEventListener('activate', event => {
     caches.keys()
       .then(keys => Promise.all(
         keys
-          .filter(key => key !== CACHE_NAME && key !== FONTS_CACHE)
+          .filter(key => /^mycars-v\d+$/.test(key) && key !== CACHE_NAME)
           .map(key => caches.delete(key))
       ))
       .then(() => self.clients.claim()) // take control of open tabs
