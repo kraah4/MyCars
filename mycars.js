@@ -1,143 +1,3 @@
-// Generate PNG apple-touch-icon + favicon + dynamic PWA manifest from a typographic
-// wordmark. Design: dark rounded badge (matches app --surface) with stacked "My"
-// (white, light) and "Cars" (accent blue #6c8fff, bold) + subtle underline accent.
-// System font stack renders natively on every OS (Segoe UI / SF / Roboto). We
-// rasterize the SVG via <canvas> so iOS, Android *and* desktop PWA installers
-// (Chrome/Edge/Firefox on Linux KDE Plasma, GNOME, Windows, …) all get the same
-// pixel-perfect PNG instead of a font-dependent SVG.
-
-// ─── SAFE-AREA FALLBACK BOOTSTRAP (build 029) ─────────────────
-// CSS covers 99% of cases via env(safe-area-inset-*) with a baseline inside max().
-// This IIFE handles the last edge case: iOS Safari in standalone PWA mode where
-// env() sometimes returns 0 even though we are actually below the Dynamic Island
-// / status bar.
-// Steps:
-//   1) Detect standalone display-mode + iOS UA (otherwise do nothing — Android,
-//      desktop and regular Safari tabs are fine).
-//   2) Measure computed padding-top of a probe element with env(safe-area-inset-top,0).
-//   3) If env actually returned 0, override CSS variables --sat/--sab with
-//      hardcoded values matching the typical iOS status bar and home indicator.
-// Thanks to the CSS variable layer (declared in :root of MyCars.html) the change
-// propagates to every selector without further edits.
-(function(){
-  try {
-    var mm = window.matchMedia && window.matchMedia('(display-mode: standalone)');
-    var isStandalone = (mm && mm.matches) || window.navigator.standalone === true;
-    var ua = navigator.userAgent || '';
-    var isIOS = /iP(hone|ad|od)/.test(ua) ||
-                // iPadOS 13+ reports itself as Mac; detect via touch capability
-                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (!isStandalone || !isIOS) return;
-
-    // Probe: an off-layout element with env(...) padding, measure computed value
-    var probe = document.createElement('div');
-    probe.style.cssText =
-      'position:fixed;left:-9999px;top:0;width:1px;height:1px;' +
-      'padding-top:env(safe-area-inset-top,0px);' +
-      'padding-bottom:env(safe-area-inset-bottom,0px);' +
-      'visibility:hidden;pointer-events:none';
-    // document.body may be missing if the script runs in <head>; fall back to documentElement
-    (document.body || document.documentElement).appendChild(probe);
-    var cs = window.getComputedStyle(probe);
-    var top = parseFloat(cs.paddingTop) || 0;
-    var bot = parseFloat(cs.paddingBottom) || 0;
-    probe.parentNode.removeChild(probe);
-
-    if (top === 0 && bot === 0) {
-      // env() is not working but we are in iOS PWA — set hardcoded typical values.
-      // 47px = iOS status bar + Dynamic Island buffer (safe upper bound for every
-      // iPhone from X to 17 Pro Max), 34px = home indicator (uniform since iPhone X).
-      // Landscape safe insets are not reliably needed (baseline fallback in max()
-      // suffices — DI in landscape takes ~59px on the left, but topbar padding-left
-      // 22px + landscape width usually cover it).
-      document.documentElement.style.setProperty('--sat', '47px');
-      document.documentElement.style.setProperty('--sab', '34px');
-      document.documentElement.classList.add('safe-area-fallback');
-    }
-  } catch (e) {
-    // Never break bootstrap due to safe-area detection.
-    // Without the fallback the app still works thanks to the CSS max() layer.
-  }
-})();
-
-(function(){
-  var svg =
-    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'>"+
-      "<rect width='512' height='512' rx='96' fill='#0f1018'/>"+
-      "<text x='256' y='240' text-anchor='middle' "+
-            "font-family='system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif' "+
-            "font-size='170' font-weight='400' fill='#ffffff' letter-spacing='-4'>My</text>"+
-      "<text x='256' y='410' text-anchor='middle' "+
-            "font-family='system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif' "+
-            "font-size='170' font-weight='800' fill='#6c8fff' letter-spacing='-6'>Cars</text>"+
-      "<rect x='176' y='440' width='160' height='8' rx='4' fill='#6c8fff' opacity='0.45'/>"+
-    "</svg>";
-
-  var url = 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
-
-  // Rasterize the wordmark SVG to a PNG data URL at the given size.
-  function rasterize(size, cb){
-    var img = new Image();
-    img.onload = function(){
-      var c=document.createElement('canvas'); c.width=c.height=size;
-      var ctx=c.getContext('2d');
-      ctx.drawImage(img,0,0,size,size);
-      try { cb(c.toDataURL('image/png')); }
-      catch(e){ cb(null); } // canvas tainted — fall back to SVG via static manifest
-    };
-    img.onerror = function(){ cb(null); };
-    img.src = url;
-  }
-
-  // 1) 180×180 PNG for iOS apple-touch-icon + favicon
-  rasterize(180, function(png180){
-    var href = png180 || url;
-    var l=document.getElementById('ati'); if(l) l.href=href;
-    // Force favicon cache bust: remove old link, insert fresh one
-    var f=document.getElementById('fav');
-    if(f) f.parentNode.removeChild(f);
-    var nf=document.createElement('link');
-    nf.rel='icon'; nf.type=(png180?'image/png':'image/svg+xml'); nf.href=href;
-    document.head.appendChild(nf);
-  });
-
-  // 2) 512×512 PNG for desktop PWA install (Linux KDE/GNOME, Windows, macOS, …).
-  //    Build an in-memory manifest pointing to the rasterized PNG and swap the
-  //    <link rel="manifest"> href to a blob URL. The static manifest.json on disk
-  //    stays as a fallback for browsers that don't re-read the manifest.
-  rasterize(512, function(png512){
-    if(!png512) return; // canvas tainted — keep static SVG manifest
-    try {
-      var manifest = {
-        name: 'MyCars — Evidence vozidel',
-        short_name: 'MyCars',
-        description: 'Offline vehicle maintenance and expense tracker',
-        start_url: './MyCars.html',
-        scope: './',
-        display: 'standalone',
-        orientation: 'any',
-        background_color: '#07080d',
-        theme_color: '#0f1018',
-        lang: 'cs',
-        categories: ['utilities','productivity'],
-        icons: [
-          { src: png512, sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: png512, sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: png512, sizes: '512x512', type: 'image/png', purpose: 'maskable' }
-        ],
-        shortcuts: [
-          { name:'Přehled vozů',   short_name:'Fleet',     description:'Zobrazit přehled všech vozidel', url:'./MyCars.html#fleet' },
-          { name:'Nové tankování', short_name:'Tankování', description:'Přidat záznam tankování',         url:'./MyCars.html#fuel'  }
-        ]
-      };
-      var blob = new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'});
-      var blobUrl = URL.createObjectURL(blob);
-      var ml = document.querySelector('link[rel="manifest"]');
-      if(ml) ml.href = blobUrl;
-    } catch(e){ /* keep static manifest */ }
-  });
-})();
-
 // ─── TRUSTED TYPES BOOTSTRAP ─────────────────────────────────
 // CSP `require-trusted-types-for 'script'` forbids assigning plain strings to
 // DOM sinks (innerHTML, outerHTML, insertAdjacentHTML, document.write, eval,
@@ -312,7 +172,7 @@ const T = {
     emission_expires:'Emise vyprší',
     oil_due:'Výměna oleje za',km_left:'km',overdue:'PROŠLÉ',due_soon:'BRZY',ok:'V pořádku',
     no_reminders:'Žádné připomínky',export_ok:'Data exportována',import_ok:'Data importována',
-    confirm_delete:'Opravdu smazat tento záznam?',confirm_delete_car:'Opravdu smazat toto vozidlo a všechny jeho záznamy?',
+    confirm_delete:'Opravdu smazat tento záznam?',confirm_delete_car:'Opravdu smazat toto vozidlo včetně záznamů, tankování, připomínek a servisních zakázek?',
     required_field:'Povinné pole',all_cats:'Všechny kategorie',search_placeholder:'Hledat...',
     add_reminder:'Přidat připomínku',days:'dní',
     fuel_log:'Deník tankování',liters:'Litry',price_per_liter:'Průměrná cena/l',full_tank:'Plná nádrž',
@@ -408,7 +268,7 @@ const T = {
     emission_expires:'Emission check expires',
     oil_due:'Oil change in',km_left:'km',overdue:'OVERDUE',due_soon:'DUE SOON',ok:'OK',
     no_reminders:'No reminders',export_ok:'Data exported',import_ok:'Data imported',
-    confirm_delete:'Really delete this record?',confirm_delete_car:'Really delete this vehicle and all its records?',
+    confirm_delete:'Really delete this record?',confirm_delete_car:'Delete this vehicle and its records, fuel entries, reminders and work orders?',
     required_field:'Required field',all_cats:'All categories',search_placeholder:'Search...',
     add_reminder:'Add reminder',days:'days',
     fuel_log:'Fuel log',liters:'Litres',price_per_liter:'Avg price/l',full_tank:'Full tank',
@@ -784,14 +644,17 @@ function calcConsumptions(carId,unit='l'){
   }
   return result;
 }
-function weightedConsumption(segments){
+function summarizeConsumption(segments){
   let quantity=0;
   let km=0;
   for(const segment of segments){
     quantity+=segment.liters;
     km+=segment.kmDiff;
   }
-  return km>0?quantity/km*100:0;
+  return {quantity,km,average:km>0?quantity/km*100:0};
+}
+function weightedConsumption(segments){
+  return summarizeConsumption(segments).average;
 }
 function formatConsumption(segmentsByUnit){
   return FUEL_UNITS.map(unit=>{
@@ -803,7 +666,29 @@ function consumptionByUnit(cars){
   return new Map(FUEL_UNITS.map(unit=>[unit,cars.flatMap(car=>calcConsumptions(car.id,unit))]));
 }
 function recordCost(record){return (record.qty??1)*(record.price??0)}
-function isPurchase(record){return normalizeCat(record.cat)==='Nákup vozidla'}
+function recordExpenseType(record){
+  const category=normalizeCat(record.cat);
+  if(category==='Nákup vozidla') return 'purchase';
+  if(category==='Administrativa') return 'administration';
+  return 'service';
+}
+function isPurchase(record){return recordExpenseType(record)==='purchase'}
+function sumFuelCosts(fuels){return fuels.reduce((sum,fuel)=>sum+(fuel.cost||0),0)}
+function operatingCosts({service=0,administration=0,fuel=0}){return service+administration+fuel}
+function expenseTotals(records,fuels){
+  const totals={service:0,administration:0,purchase:0,fuel:sumFuelCosts(fuels)};
+  for(const record of records) totals[recordExpenseType(record)]+=recordCost(record);
+  const operating=operatingCosts(totals);
+  return {...totals,operating,total:totals.purchase+operating};
+}
+function expenseTotalsByCategory(records){
+  const totals=new Map();
+  for(const record of records){
+    const category=normalizeCat(record.cat)||'';
+    totals.set(category,(totals.get(category)??0)+recordCost(record));
+  }
+  return totals;
+}
 function getMaxOdo(carId){
   const car=getCar(carId);
   let max=car?.startOdo||0;
@@ -811,9 +696,6 @@ function getMaxOdo(carId){
   return max;
 }
 function getTotalCost(carId){return getCarRecords(carId).reduce((s,r)=>s+recordCost(r),0)}
-function getTotalFuelCost(carId){return getCarFuels(carId).reduce((s,f)=>s+(f.cost||0),0)}
-function getServiceCost(carId){return getCarRecords(carId).filter(r=>!isPurchase(r)).reduce((s,r)=>s+recordCost(r),0)}
-function getPurchaseCost(carId){return getCarRecords(carId).filter(isPurchase).reduce((s,r)=>s+recordCost(r),0)}
 function getKmDriven(carId){const car=getCar(carId);return car?getMaxOdo(carId)-(car.startOdo||0):0}
 function localIsoDate(date){
   return new Date(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())).toISOString().slice(0,10);
@@ -830,6 +712,25 @@ function getKmInPeriod(carId,start,end){
   }
   return latest===null?null:Math.max(0,latest-baseline);
 }
+function monthlyMileage(car,start='',end=null){
+  let odometer=car.startOdo||0;
+  const readings=new Map();
+  for(const entry of [...getCarRecords(car.id),...getCarFuels(car.id)]){
+    if(!entry.date||!(entry.odo>0)||(end&&entry.date>end)) continue;
+    if(entry.date<start) odometer=Math.max(odometer,entry.odo);
+    else{
+      const month=entry.date.slice(0,7);
+      readings.set(month,Math.max(readings.get(month)??0,entry.odo));
+    }
+  }
+  const months=new Map();
+  for(const month of [...readings.keys()].sort()){
+    const reading=readings.get(month);
+    months.set(month,Math.max(0,reading-odometer));
+    odometer=Math.max(odometer,reading);
+  }
+  return months;
+}
 function getKmThisYear(carId,today=new Date()){
   return getKmInPeriod(carId,today.getFullYear()+'-01-01',localIsoDate(today))??0;
 }
@@ -839,12 +740,22 @@ function getKmLast12Months(carId,today=new Date()){
   const day=Math.min(today.getDate(),new Date(year,month+1,0).getDate());
   return getKmInPeriod(carId,localIsoDate(new Date(year,month,day)),localIsoDate(today));
 }
-function getCostPerKm(carId){
-  const km=getKmDriven(carId);
-  return km>0?(getServiceCost(carId)+getTotalFuelCost(carId))/km:null;
-}
-function countRecordedMonths(records,fuels){
-  return new Set([...records,...fuels].filter(entry=>entry.date).map(entry=>entry.date.slice(0,7))).size;
+function monthlyExpenses(records,fuels){
+  const months=new Map();
+  function add(date,type,amount){
+    if(!date) return;
+    const month=date.slice(0,7);
+    if(!months.has(month)) months.set(month,{});
+    const costs=months.get(month);
+    costs[type]=(costs[type]??0)+amount;
+  }
+  for(const record of records) add(record.date,recordExpenseType(record),recordCost(record));
+  for(const fuel of fuels) add(fuel.date,'fuel',fuel.cost||0);
+  const totals={service:0,administration:0,fuel:0,purchase:0};
+  for(const costs of months.values()){
+    for(const type of Object.keys(costs)) totals[type]+=costs[type];
+  }
+  return {months,totals};
 }
 
 function getCatDisplay(cat){
@@ -862,7 +773,7 @@ function mapCatToNew(cat){
   if(v.includes('nákup') || v.includes('vehicle purchase') || v.includes('purchase')) return 'Nákup vozidla';
   // Administration
   if(['pojištění','insurance','pov','stk','mot','inspection','poplatky','fees',
-      'přepis','evidenč','pokuta','fine','administrative','administrativa'].some(k=>v.includes(k))) return 'Administrativa';
+      'přepis','evidenč','pokuta','fine','administrative','administration','administrativa'].some(k=>v.includes(k))) return 'Administrativa';
   // Fluids & consumables
   if(['olej','oil','chladič','coolant','ostřikovač','washer','brzdová kapalina','brake fluid',
       'náplň','fluid','provozní'].some(k=>v.includes(k))) return 'Provozní náplně';
@@ -1837,6 +1748,7 @@ function renderCarEditPage(){
 }
 
 function cancelCarEdit(){
+  if(state.currentPage==='vehicle-wizard') _wizardDraftData={};
   showPage(state.editReturnPage||'fleet');
 }
 
@@ -1899,6 +1811,7 @@ function renderVehicleWizard(){
       </div>
       <div class="wizard-sticky">
         <span class="wizard-step-info">${cs?'Krok':'Step'} ${step} ${cs?'z':'of'} ${steps.length}</span>
+        <button type="button" class="btn btn-ghost" data-action="cancelCarEdit">${cs?'Zrušit':'Cancel'}</button>
         ${step>1?`<button class="btn btn-ghost" data-action="wizardBack">← ${cs?'Zpět':'Back'}</button>`:''}
         ${step<steps.length
           ?`<button class="btn btn-primary" data-action="wizardNext">${cs?'Další':'Next'} →</button>`
@@ -2201,9 +2114,9 @@ function renderDashboard(){
   // Calculations — all go through shared helpers (same logic as Analytics)
   const maxOdo=getMaxOdo(car.id);
   const kmDriven=getKmDriven(car.id);
-  const total=getServiceCost(car.id)+getTotalFuelCost(car.id)+getPurchaseCost(car.id);
-  const costPerKm=getCostPerKm(car.id);          // EXCLUDING vehicle purchase
-  const avgConsumption=formatConsumption(consumptionByUnit([car]));
+  const {operating,total}=expenseTotals(recs,fuels);
+  const costPerKm=kmDriven>0?operating/kmDriven:null;
+  const consumption=consumptionByUnit([car]);
   const kmThisYear=getKmThisYear(car.id);
 
   const attention=vehicleAttention(car);
@@ -2265,12 +2178,19 @@ function renderDashboard(){
     </div>
 
     <div class="stats-grid">
-      <div class="stat-card yellow"><div class="stat-label">${t('total_spent')}</div><div class="stat-value small">${fmtMoney(total)}</div></div>
-      <div class="stat-card blue"><div class="stat-label">${t('current_odo')}</div><div class="stat-value">${fmtNum(maxOdo)}</div><div class="stat-sub">km</div></div>
-      <div class="stat-card" style="border-top:2px solid var(--green)"><div class="stat-label">${t('km_this_year')}</div><div class="stat-value">${fmtNum(kmThisYear)}</div><div class="stat-sub">km · ${new Date().getFullYear()}</div></div>
-      <div class="stat-card green"><div class="stat-label">${t('cost_per_km')}</div><div class="stat-value small">${costPerKm===null?'—':fmtMoney(costPerKm)}</div><div class="stat-sub">${fmtNum(kmDriven)} km</div></div>
-      <div class="stat-card orange"><div class="stat-label">${t('avg_consumption')}</div><div class="stat-value small">${avgConsumption}</div></div>
-      <div class="stat-card" style="border-top:2px solid var(--green)">
+      ${renderTotalExpensesCard(total,car.id)}
+      <div class="stat-card blue" title="${cs?'Nejvyšší evidovaný stav tachometru':'Highest recorded odometer reading'}"><div class="stat-label">${t('current_odo')}</div><div class="stat-value">${fmtNum(maxOdo)}</div><div class="stat-sub">km</div></div>
+      <button type="button" class="stat-card green consumption-toggle" data-action="openMileageDetail" data-id="${safeId(car.id)}" data-period="year"
+        aria-haspopup="dialog" aria-controls="analytics-dialog"
+        title="${cs?'Kilometry ujeté letos podle odečtů tachometru. Otevřít rozpis podle měsíců.':'Distance driven this year based on odometer readings. Open the monthly breakdown.'}">
+        <span class="stat-label">${t('km_this_year')}</span>
+        <span class="stat-value">${fmtNum(kmThisYear)}</span>
+        <span class="stat-sub">km · ${new Date().getFullYear()}</span>
+        <span class="consumption-corner" aria-hidden="true"></span>
+      </button>
+      <div class="stat-card green" title="${cs?'Výdaje za servis, administrativu a palivo dělené celkovým nájezdem':'Service, administration and fuel expenses divided by total distance'}"><div class="stat-label">${t('cost_per_km')}</div><div class="stat-value small">${costPerKm===null?'—':fmtMoney(costPerKm)}</div><div class="stat-sub">${fmtNum(kmDriven)} km</div></div>
+      ${renderConsumptionCard(consumption,car)}
+      <div class="stat-card" style="border-top:2px solid var(--green)" title="${cs?'Datum, tachometr, množství a cena posledního tankování nebo nabíjení':'Date, odometer, quantity and cost of the latest refuel or charge'}">
         <div class="stat-label">${state.lang==='cs'?'Poslední tankování':'Last refuel'}</div>
         ${lastFuel?`
           <div class="stat-value small">${fmtDate(lastFuel.date)}</div>
@@ -2508,22 +2428,22 @@ function renderRecords(){
   <div class="records-layout">
   <div class="records-master">
     <div class="stats-grid record-stats">
-      <div class="stat-card yellow" title="${cs?'Součet všech servisních výdajů (bez paliva)':'Sum of all service expenses (excl. fuel)'}">
+      <div class="stat-card yellow" title="${cs?'Součet výdajů ze všech kategorií záznamů':'Sum of expenses across all record categories'}">
         <div class="stat-label">${cs?'Celkem za záznamy':'Total (records)'}</div>
         <div class="stat-value small">${fmtMoney(totalCost)}</div>
-        <div class="stat-sub">${cs?'Bez paliva':'Excl. fuel'}</div>
+        <div class="stat-sub">${cs?'Všechny kategorie záznamů':'All expense record categories'}</div>
       </div>
-      <div class="stat-card blue" title="${cs?'Celkový počet servisních záznamů pro toto vozidlo':'Total number of service records for this vehicle'}">
+      <div class="stat-card blue" title="${cs?'Celkový počet záznamů pro toto vozidlo':'Total number of records for this vehicle'}">
         <div class="stat-label">${cs?'Počet záznamů':'Record count'}</div>
         <div class="stat-value">${allRecs.length}</div>
         <div class="stat-sub">${cs?'Celkem položek':'Total items'}</div>
       </div>
-      <div class="stat-card red" title="${cs?'Nejvyšší jednorázový výdaj bez nákupu vozidla':'Highest single expense excluding vehicle purchase'}">
+      <div class="stat-card red" title="${cs?'Nejvyšší jednotlivý výdaj na provoz mezi záznamy':'Highest individual operating expense among the records'}">
         <div class="stat-label">${cs?'Nejvyšší výdaj':'Highest expense'}</div>
         <div class="stat-value small">${maxRec.id?fmtMoney(recordCost(maxRec)):'—'}</div>
         <div class="stat-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;">${maxRec.id?esc(maxRec.desc):''}</div>
       </div>
-      <div class="stat-card" style="border-top:2px solid var(--blue)" title="${cs?'Datum a stav tachometru posledního servisního záznamu':'Date and odometer of the most recent service record'}">
+      <div class="stat-card" style="border-top:2px solid var(--blue)" title="${cs?'Datum a stav tachometru posledního záznamu':'Date and odometer of the most recent record'}">
         <div class="stat-label">${cs?'Poslední záznam':'Last record'}</div>
         <div class="stat-value small">${lastRec?fmtDate(lastRec.date):'—'}</div>
         <div class="stat-sub">${lastRec&&lastRec.odo?fmtNum(lastRec.odo)+' km':''}</div>
@@ -2716,7 +2636,7 @@ function renderFuelPage(){
   const measurements=[...consumption.values()].flat();
   const byRefuelId=new Map(measurements.map(segment=>[segment.id,segment]));
   const quantities=fuelQuantities(allFuels);
-  const totalFuelCost=getTotalFuelCost(car.id);
+  const totalFuelCost=sumFuelCosts(allFuels);
   const isElectric=quantities.length===1?quantities[0].unit==='kWh':!quantities.length&&car.fuelType==='electric';
   const mixedUnits=quantities.length>1;
   const amountLabel=mixedUnits?(cs?'Množství':'Quantity'):isElectric?(cs?'Energie (kWh)':'Energy (kWh)'):t('liters');
@@ -2729,10 +2649,10 @@ function renderFuelPage(){
 
   el.innerHTML=`
     <div class="stats-grid record-stats">
-      <div class="stat-card green"><div class="stat-label">${t('total_fueled')}</div><div class="stat-value small">${formatFuelQuantities(quantities)}</div></div>
-      <div class="stat-card yellow"><div class="stat-label">${t('total_fuel_cost')}</div><div class="stat-value small">${fmtMoney(totalFuelCost)}</div></div>
-      <div class="stat-card blue"><div class="stat-label">${priceLabel}</div><div class="stat-value small">${formatFuelPrices(quantities)}</div></div>
-      <div class="stat-card orange"><div class="stat-label">${t('avg_consumption')}</div><div class="stat-value small">${formatConsumption(consumption)}</div><div class="stat-sub">${measurements.length} ${cs?'měření':'measurements'}</div></div>
+      <div class="stat-card green" title="${cs?'Celkové množství paliva a energie ze všech tankování a nabíjení':'Total fuel and energy quantity across all refuels and charges'}"><div class="stat-label">${t('total_fueled')}</div><div class="stat-value small">${formatFuelQuantities(quantities)}</div></div>
+      <div class="stat-card yellow" title="${cs?'Součet cen všech tankování a nabíjení vozidla':'Total cost of all refuels and charges for this vehicle'}"><div class="stat-label">${t('total_fuel_cost')}</div><div class="stat-value small">${fmtMoney(totalFuelCost)}</div></div>
+      <div class="stat-card blue" title="${cs?'Průměrná cena podle evidovaných množství a cen, zvlášť pro litry a kWh':'Average from recorded quantities and costs, separately for litres and kWh'}"><div class="stat-label">${priceLabel}</div><div class="stat-value small">${formatFuelPrices(quantities)}</div></div>
+      <div class="stat-card orange" title="${cs?'Průměr mezi plnými tankováními nebo nabitími, vážený podle vzdálenosti':'Distance-weighted average between full refuels or charges'}"><div class="stat-label">${t('avg_consumption')}</div><div class="stat-value small">${formatConsumption(consumption)}</div><div class="stat-sub">${measurements.length} ${cs?'měření':'measurements'}</div></div>
     </div>
     <div class="table-wrap">
       ${renderHistoryHeader({
@@ -2777,20 +2697,23 @@ function fuelSortBy(f){if(state.fuelSortField===f)state.fuelSortDir*=-1;else{sta
 function changeFuelPage(d){state.fuelPage+=d;renderFuelPage();}
 
 // ─── ANALYTICS ───────────────────────────────────────────────
+function analyticsVehicles(selection=state.analyticsCarId){
+  if(selection==='__all__') return state.cars;
+  if(selection) return state.cars.filter(car=>car.id===selection);
+  return state.cars.filter(car=>!isCarArchived(car));
+}
+
 function renderAnalytics(){
   const el=document.getElementById('content');
   const cs=state.lang==='cs';
 
   // Vehicle picker
-  const allActiveCars=state.cars.filter(c=>!isCarArchived(c));
-  if(!allActiveCars.length&&!state.cars.length){
+  if(!state.cars.length){
     el.innerHTML=`<div class="empty"><div class="empty-icon">— —</div><p>${t('no_car')}</p></div>`;return;
   }
   // Normalize analyticsCarId
   if(state.analyticsCarId&&state.analyticsCarId!=='__all__'&&!getCar(state.analyticsCarId)) state.analyticsCarId=null;
-  const selectedCars=state.analyticsCarId==='__all__'
-    ?state.cars
-    :state.analyticsCarId?[getCar(state.analyticsCarId)].filter(Boolean):allActiveCars;
+  const selectedCars=analyticsVehicles();
 
   // Tab bar — prepended before the content; Compare tab shown only when there are ≥2 cars in total.
   const canCompare=state.cars.length>=2;
@@ -2814,11 +2737,10 @@ function renderAnalytics(){
   }
 
   // Calculations — aggregated across the selected vehicles
-  const purchaseCost=selectedCars.reduce((s,c)=>s+getPurchaseCost(c.id),0);
-  const serviceCost=selectedCars.reduce((s,c)=>s+getServiceCost(c.id),0);
-  const fuelCost=selectedCars.reduce((s,c)=>s+getTotalFuelCost(c.id),0);
-  const total=purchaseCost+serviceCost+fuelCost;
-  const totalWithoutPurchase=serviceCost+fuelCost;
+  const {
+    purchase:purchaseCost,service:serviceCost,administration:administrationCost,
+    fuel:fuelCost,operating:totalWithoutPurchase,total,
+  }=expenseTotals(recs,fuels);
   // km — exact for a single car, summed for multiple
   const kmDriven=selectedCars.reduce((s,c)=>s+getKmDriven(c.id),0);
   const kmThisYear=selectedCars.reduce((s,c)=>s+getKmThisYear(c.id),0);
@@ -2826,33 +2748,23 @@ function renderAnalytics(){
   const consumption=consumptionByUnit(selectedCars);
   const singleCarId=(state.analyticsCarId&&state.analyticsCarId!=='__all__')?state.analyticsCarId:null;
 
-  // Monthly data
-  // Monthly service (excluding vehicle purchase)
-  const byMonthService={};
-  recs.filter(r=>!isPurchase(r)).forEach(r=>{if(!r.date)return;const m=r.date.slice(0,7);byMonthService[m]=(byMonthService[m]||0)+recordCost(r);});
-  // Monthly fuel
-  const byMonthFuel={};
-  fuels.forEach(f=>{if(!f.date)return;const m=f.date.slice(0,7);byMonthFuel[m]=(byMonthFuel[m]||0)+(f.cost||0);});
-  // Monthly total = service + fuel (EXCLUDING vehicle purchase) — used both for chart scaling and the visible sum
-  const byMonthAll={};
-  Object.keys({...byMonthService,...byMonthFuel}).forEach(m=>{
-    byMonthAll[m]=(byMonthService[m]||0)+(byMonthFuel[m]||0);
-  });
-
-  const months=Object.keys(byMonthAll).sort().slice(-12);
-  const visibleTotal=months.reduce((s,m)=>s+(byMonthAll[m]||0),0);
-
-  // Unique months for averages
-  const monthCount=countRecordedMonths(recs,fuels);
-  const datedService=Object.values(byMonthService).reduce((sum,cost)=>sum+cost,0);
-  const datedFuel=Object.values(byMonthFuel).reduce((sum,cost)=>sum+cost,0);
-  const datedPurchase=recs.filter(r=>r.date&&isPurchase(r)).reduce((sum,r)=>sum+recordCost(r),0);
+  const expenses=monthlyExpenses(recs,fuels);
+  const monthCount=expenses.months.size;
+  const {service:datedService,fuel:datedFuel,purchase:datedPurchase}=expenses.totals;
+  const datedOperatingCost=operatingCosts(expenses.totals);
+  const chartTypes=['fuel','service','administration'];
+  const months=[...expenses.months.keys()]
+    .filter(month=>chartTypes.some(type=>expenses.months.get(month)[type]!==undefined))
+    .sort().slice(-12);
+  const visibleTotal=months.reduce((sum,month)=>sum+operatingCosts(expenses.months.get(month)),0);
 
   // Categories (excluding vehicle purchase — shown separately)
-  const byCat=Object.create(null);
-  recs.filter(r=>!isPurchase(r)).forEach(r=>{const c=normalizeCat(r.cat)||(cs?'Ostatní':'Other');byCat[c]=(byCat[c]||0)+recordCost(r);});
-  if(fuels.length){const fk=cs?'Palivo':'Fuel';byCat[fk]=(byCat[fk]||0)+fuelCost;}
-  const sortedCats=Object.entries(byCat).sort((a,b)=>b[1]-a[1]);
+  const byCat=expenseTotalsByCategory(recs.filter(r=>!isPurchase(r)));
+  if(fuels.length){
+    const fuelLabel=cs?'Palivo':'Fuel';
+    byCat.set(fuelLabel,(byCat.get(fuelLabel)??0)+fuelCost);
+  }
+  const sortedCats=[...byCat].sort((a,b)=>b[1]-a[1]);
   const maxCat=sortedCats.reduce((max,[,value])=>Math.max(max,Math.abs(value)),0)||1;
 
   el.innerHTML=tabBarHtml+`
@@ -2860,11 +2772,13 @@ function renderAnalytics(){
       <div>
         <div class="section-title">${t('spending_by_cat')}</div>
         <div class="chart-wrap"><div class="cat-chart">
-          ${sortedCats.map(([cat,val])=>`<div class="cat-row">
-            <span class="cat-row-name" title="${esc(getCatDisplay(cat))}">${esc(getCatDisplay(cat))}</span>
+          ${sortedCats.map(([cat,val])=>{
+            const label=esc(cat?getCatDisplay(cat):(cs?'Ostatní':'Other'));
+            return `<div class="cat-row">
+            <span class="cat-row-name" title="${label}">${label}</span>
             <div class="cat-bar-wrap"><div class="cat-bar-fill" style="width:${(Math.abs(val)/maxCat*100).toFixed(1)}%;background:${CAT_COLORS[cat]||'var(--blue)'}"></div></div>
             <span class="cat-row-val">${fmtMoney(val)}</span>
-          </div>`).join('')}
+          </div>`;}).join('')}
         </div></div>
       </div>
       <div>
@@ -2873,6 +2787,7 @@ function renderAnalytics(){
           <div class="bar-chart-header">
             <div class="bar-chart-legend">
               <span class="bar-chart-leg"><span style="width:10px;height:10px;border-radius:2px;background:var(--red);opacity:.85;display:inline-block"></span>${cs?'Servis':'Service'}</span>
+              <span class="bar-chart-leg"><span style="width:10px;height:10px;border-radius:2px;background:var(--amber);opacity:.85;display:inline-block"></span>${getCatDisplay('Administrativa')}</span>
               <span class="bar-chart-leg"><span style="width:10px;height:10px;border-radius:2px;background:var(--accent);opacity:.85;display:inline-block"></span>${cs?'Palivo':'Fuel'}</span>
               <span class="bar-chart-leg"><span style="width:16px;border-top:1.5px dashed var(--accent);opacity:.5;display:inline-block"></span>${cs?'Průměr':'Avg'}</span>
             </div>
@@ -2881,12 +2796,10 @@ function renderAnalytics(){
           ${(()=>{
             if(!months.length) return '<div style="padding:32px;text-align:center;color:var(--text3)">'+t('no_records')+'</div>';
 
-            const series=months.map(month=>[byMonthService[month]||0,byMonthFuel[month]||0]);
+            const series=months.map(month=>chartTypes.map(type=>expenses.months.get(month)[type]??0));
             const high=Math.max(0,...series.map(values=>values.reduce((sum,v)=>sum+Math.max(0,v),0)));
             const low=Math.min(0,...series.map(values=>values.reduce((sum,v)=>sum+Math.min(0,v),0)));
-            const roughStep=(high-low||1000)/4;
-            const magnitude=10**Math.floor(Math.log10(roughStep));
-            const step=[1,2,2.5,5,10].map(v=>v*magnitude).find(v=>v>=roughStep);
+            const step=barChartTickStep(high-low||1000);
             const firstTick=Math.floor(low/step);
             const lastTick=high===low?4:Math.ceil(high/step);
             const ticks=Array.from({length:lastTick-firstTick+1},(_,i)=>(lastTick-i)*step);
@@ -2904,34 +2817,38 @@ function renderAnalytics(){
             const yHtml=ticks.map(v=>'<div class="bar-chart-ylabel">'+fmtTick(v)+'</div>').join('');
 
             const barsHtml=months.map(m=>{
-              const sv=byMonthService[m]||0;
-              const fv=byMonthFuel[m]||0;
-              const tot=byMonthAll[m]||0;
-              const barPart=(value,offset,kind)=>{
+              const costs=expenses.months.get(m);
+              const tot=operatingCosts(costs);
+              let positive=0;
+              let negative=0;
+              const bars=chartTypes.map(type=>{
+                const value=costs[type]??0;
                 if(value===0) return '';
-                const bottom=zero+percent(offset+Math.min(0,value));
-                return `<span class="bar-segment bar-${kind}" style="bottom:${bottom.toFixed(3)}%;height:${percent(Math.abs(value)).toFixed(3)}%"></span>`;
-              };
-              const serviceOffset=Math.sign(sv)===Math.sign(fv)?fv:0;
+                const offset=value>0?positive:negative+value;
+                if(value>0) positive+=value;
+                else negative+=value;
+                const bottom=zero+percent(offset);
+                return `<span class="bar-segment bar-${type}" style="bottom:${bottom.toFixed(3)}%;height:${percent(Math.abs(value)).toFixed(3)}%"></span>`;
+              }).join('');
               return `<button type="button" class="bar-col" data-action="selectAnalyticsMonth" data-month="${m}"
                 aria-label="${esc(monthLabel(m)+': '+fmtMoney(tot))}" aria-pressed="${m===selectedMonth}"
                 aria-controls="analytics-month-details">
                 <span class="bar-stack" aria-hidden="true">
-                  ${barPart(fv,0,'fuel')}${barPart(sv,serviceOffset,'service')}
+                  ${bars}
                 </span>
                 <span class="bar-label">${m.slice(5,7)}/${m.slice(2,4)}</span>
               </button>`;
             }).join('');
 
             const monthlyDetails=months.map(month=>{
-              const service=byMonthService[month]||0;
-              const fuel=byMonthFuel[month]||0;
+              const {service=0,administration=0,fuel=0}=expenses.months.get(month);
               const topItems=recs.filter(record=>record.date?.slice(0,7)===month&&!isPurchase(record))
                 .sort((a,b)=>recordCost(b)-recordCost(a)).slice(0,3);
               return `<div data-month-detail="${month}" ${month!==selectedMonth?'hidden':''}>
-                <div class="chart-month-total"><strong>${esc(monthLabel(month))}</strong><strong>${fmtMoney(service+fuel)}</strong></div>
+                <div class="chart-month-total"><strong>${esc(monthLabel(month))}</strong><strong>${fmtMoney(operatingCosts({service,administration,fuel}))}</strong></div>
                 <div class="chart-month-breakdown">
                   <span>${cs?'Servis':'Service'} <strong>${fmtMoney(service)}</strong></span>
+                  <span>${getCatDisplay('Administrativa')} <strong>${fmtMoney(administration)}</strong></span>
                   <span>${cs?'Palivo':'Fuel'} <strong>${fmtMoney(fuel)}</strong></span>
                 </div>
                 ${topItems.length?`<ul class="chart-month-items">${topItems.map(item=>`
@@ -2971,11 +2888,14 @@ function renderAnalytics(){
         <div class="stat-value small">${selectedCars.length}</div>
         <div class="stat-sub">${cs?'Ve výběru':'Selected'}</div>
       </div>`:``}
-      <div class="stat-card" style="border-top:2px solid var(--blue)" title="${cs?'Celkový počet km ujetých od počátečního stavu tachometru':'Total km driven since starting odometer'}">
-        <div class="stat-label">${cs?'Celkem ujeto':'Total driven'}</div>
-        <div class="stat-value small">${fmtNum(kmDriven)}</div>
-        <div class="stat-sub">km${!singleCarId?` · ${cs?'suma':'sum'}`:''}</div>
-      </div>
+      <button type="button" class="stat-card blue consumption-toggle" data-action="openMileageDetail"
+        aria-haspopup="dialog" aria-controls="analytics-dialog"
+        title="${cs?'Kilometry od počátečního stavu tachometru. Otevřít rozpis podle měsíců a vozidel.':'Distance since the starting odometer reading. Open the breakdown by month and vehicle.'}">
+        <span class="stat-label">${cs?'Celkem ujeto':'Total driven'}</span>
+        <span class="stat-value small">${fmtNum(kmDriven)}</span>
+        <span class="stat-sub">km${!singleCarId?` · ${cs?'suma':'sum'}`:''}</span>
+        <span class="consumption-corner" aria-hidden="true"></span>
+      </button>
       <div class="stat-card" style="border-top:2px solid var(--green)" title="${cs?'Počet km ujetých v aktuálním kalendářním roce':'Kilometres driven in the current calendar year'}">
         <div class="stat-label">${t('km_this_year')}</div>
         <div class="stat-value small">${fmtNum(kmThisYear)}</div>
@@ -2990,40 +2910,54 @@ function renderAnalytics(){
 
     <div class="section-title">${cs?'Náklady':'Costs'}</div>
     <div class="stats-grid" style="margin-bottom:26px">
-      <div class="stat-card yellow" title="${cs?'Součet všech výdajů: servis + palivo + nákup vozidla':'Sum of all expenses: service + fuel + vehicle purchase'}">
-        <div class="stat-label">${t('total_spent')}</div>
-        <div class="stat-value small">${fmtMoney(total)}</div>
-        <div class="stat-sub">${cs?'Vč. nákupu vozidla':'Incl. vehicle purchase'}</div>
-      </div>
+      ${renderTotalExpensesCard(total)}
       ${purchaseCost>0?`<div class="stat-card" style="border-top:2px solid var(--accent2)" title="${cs?'Pořizovací cena vozidla (kategorie Nákup vozidla)':'Vehicle purchase price (category Vehicle purchase)'}">
         <div class="stat-label">${cs?'Nákup vozidla':'Vehicle purchase'}</div>
         <div class="stat-value small">${fmtMoney(purchaseCost)}</div>
         <div class="stat-sub">${cs?'Pořizovací cena':'Acquisition cost'}</div>
       </div>`:''}
 
-      <div class="stat-card green" title="${cs?'Cena za ujetý km bez nákupu vozidla: (servis + palivo) ÷ km':'Cost per driven km excl. vehicle purchase: (service + fuel) ÷ km'}">
+      <div class="stat-card green" title="${cs?'Provozní výdaje (servis + administrativa + palivo) dělené celkovým nájezdem':'Operating expenses (service + administration + fuel) divided by total distance driven'}">
         <div class="stat-label">${t('cost_per_km')}</div>
         <div class="stat-value small">${kmDriven>0?fmtMoney(totalWithoutPurchase/kmDriven):'—'}</div>
-        <div class="stat-sub">${fmtNum(kmDriven)} km${singleCarId?` · ${cs?'bez nákupu':'excl. purchase'}`:` · ${cs?'suma km':'total km'}`}</div>
+        <div class="stat-sub">${fmtNum(kmDriven)} km · ${cs?'celkový nájezd':'total distance'}</div>
       </div>
-      <div class="stat-card blue" title="${cs?'Průměrné celkové výdaje (servis + palivo + nákup) za měsíc se záznamem':'Average total expenses (service + fuel + purchase) per month with a record'}">
+      <div class="stat-card blue" title="${cs?'Průměrné celkové výdaje (servis + administrativa + palivo + nákup) za měsíc se záznamem':'Average total expenses (service + administration + fuel + purchase) per month with a record'}">
         <div class="stat-label">${cs?'Průměr / měsíc':'Avg / month'}</div>
-        <div class="stat-value small">${monthCount?fmtMoney((datedService+datedFuel+datedPurchase)/monthCount):'—'}</div>
+        <div class="stat-value small">${monthCount?fmtMoney((datedOperatingCost+datedPurchase)/monthCount):'—'}</div>
         <div class="stat-sub">${cs?'Vč. nákupu vozidla':'Incl. vehicle purchase'}</div>
       </div>
+      <button type="button" class="stat-card administration consumption-toggle" data-action="openAdministrationCosts"
+        aria-haspopup="dialog" aria-controls="analytics-dialog"
+        title="${cs?'Součet výdajů na pojištění, poplatky a další položky kategorie Administrativa. Otevřít jednotlivé výdaje.':'Sum of insurance, fees and other administration expenses. View individual expenses.'}">
+        <span class="stat-label">${getCatDisplay('Administrativa')}</span>
+        <span class="stat-value small">${fmtMoney(administrationCost)}</span>
+        <span class="stat-sub">${cs?'Pojištění a poplatky':'Insurance and fees'}</span>
+        <span class="consumption-corner" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="stat-card blue consumption-toggle" data-action="openMonthlyCosts"
+        aria-haspopup="dialog" aria-controls="analytics-dialog"
+        title="${cs?'Datované výdaje za servis, administrativu a palivo dělené počtem měsíců se záznamem. Otevřít měsíční rozpis.':'Dated service, administration and fuel expenses divided by the number of months with entries. Open the monthly breakdown.'}">
+        <span class="stat-label">${cs?'Provoz / měsíc':'Operating costs / month'}</span>
+        <span class="stat-value small">${monthCount?fmtMoney(datedOperatingCost/monthCount):'—'}</span>
+        <span class="stat-sub">${cs?'Servis, administrativa a palivo':'Service, administration and fuel'}</span>
+        <span class="consumption-corner" aria-hidden="true"></span>
+      </button>
     </div>
 
     <div class="section-title">${cs?'Servis':'Service'}</div>
     <div class="stats-grid" style="margin-bottom:26px">
-      <div class="stat-card" style="border-top:2px solid var(--red)" title="${cs?'Celkové náklady na servis a opravy (bez nákupu vozidla a paliva)':'Total service and repair costs (excl. vehicle purchase and fuel)'}">
-        <div class="stat-label">${cs?'Celkem servis':'Total service'}</div>
-        <div class="stat-value small">${fmtMoney(serviceCost)}</div>
-        <div class="stat-sub">${cs?'Bez nákupu a paliva':'Excl. purchase & fuel'}</div>
-      </div>
-      <div class="stat-card" style="border-top:2px solid var(--blue)" title="${cs?'Průměrné náklady na servis (bez nákupu vozidla a paliva) za měsíc se záznamem':'Average service costs per month with a record'}">
+      <button type="button" class="stat-card red consumption-toggle" data-action="openServiceCosts"
+        aria-haspopup="dialog" aria-controls="analytics-dialog"
+        title="${cs?'Součet výdajů na servis, provozní náplně, pneumatiky a vybavení. Otevřít jednotlivé výdaje.':'Sum of service, fluids, tyres and equipment expenses. View individual expenses.'}">
+        <span class="stat-label">${cs?'Celkem servis':'Total service'}</span>
+        <span class="stat-value small">${fmtMoney(serviceCost)}</span>
+        <span class="consumption-corner" aria-hidden="true"></span>
+      </button>
+      <div class="stat-card" style="border-top:2px solid var(--blue)" title="${cs?'Průměrné servisní výdaje za měsíc se záznamem':'Average service costs per month with a record'}">
         <div class="stat-label">${cs?'Servis / měsíc':'Service / month'}</div>
         <div class="stat-value small">${monthCount?fmtMoney(datedService/monthCount):'—'}</div>
-        <div class="stat-sub">${cs?'Průměr bez paliva':'Avg excl. fuel'}</div>
+        <div class="stat-sub">${cs?'Za měsíc se záznamem':'Per month with entries'}</div>
       </div>
       <div class="stat-card" style="border-top:2px solid var(--red)" title="${cs?'Náklady na servis vztažené na ujetý km: servis ÷ km':'Service cost per driven km: service ÷ km'}">
         <div class="stat-label">${cs?'Servis za km':'Service cost/km'}</div>
@@ -3034,28 +2968,27 @@ function renderAnalytics(){
 
     <div class="section-title">${cs?'Palivo':'Fuel'}</div>
     <div class="stats-grid" style="margin-bottom:0">
-      <div class="stat-card" style="border-top:2px solid var(--accent)" title="${cs?'Celkové náklady na palivo':'Total fuel costs'}">
+      <div class="stat-card" style="border-top:2px solid var(--accent)" title="${cs?'Celkové výdaje za tankování a nabíjení':'Total refuelling and charging expenses'}">
         <div class="stat-label">${cs?'Celkem palivo':'Total fuel'}</div>
         <div class="stat-value small">${fmtMoney(fuelCost)}</div>
         <div class="stat-sub">${formatFuelQuantities(quantities)}</div>
       </div>
-      <div class="stat-card" style="border-top:2px solid var(--accent)" title="${cs?'Průměrné náklady na palivo za měsíc se záznamem':'Average fuel costs per month with a record'}">
+      <div class="stat-card" style="border-top:2px solid var(--accent)" title="${cs?'Datované výdaje za tankování a nabíjení dělené počtem měsíců se záznamem':'Dated refuelling and charging expenses divided by the number of months with entries'}">
         <div class="stat-label">${cs?'Palivo / měsíc':'Fuel / month'}</div>
         <div class="stat-value small">${monthCount?fmtMoney(datedFuel/monthCount):'—'}</div>
-        <div class="stat-sub">${cs?'Průměr za tankování':'Avg fuel spend'}</div>
+        <div class="stat-sub">${cs?'Za měsíc se záznamem':'Per month with entries'}</div>
       </div>
-      <div class="stat-card" style="border-top:2px solid var(--green)" title="${cs?'Cena za km pouze z nákladů na palivo — palivo ÷ ujetých km':'Fuel-only cost per km — total fuel spend ÷ driven km'}">
+      <div class="stat-card" style="border-top:2px solid var(--green)" title="${cs?'Výdaje na palivo a nabíjení dělené celkovým nájezdem':'Fuel and charging expenses divided by total distance driven'}">
         <div class="stat-label">${cs?'Cena za km (palivo)':'Fuel cost/km'}</div>
         <div class="stat-value small">${kmDriven>0?fmtMoney(fuelCost/kmDriven):'—'}</div>
-        <div class="stat-sub">${cs?'Pouze palivo':'Fuel only'}</div>
+        <div class="stat-sub">${cs?'Palivo ÷ km':'Fuel cost ÷ km'}</div>
       </div>
-      ${quantities.some(fuel=>fuel.price!==null)?`<div class="stat-card" style="border-top:2px solid var(--green)">
+      ${quantities.some(fuel=>fuel.price!==null)?`<div class="stat-card" style="border-top:2px solid var(--green)"
+        title="${cs?'Výdaje z oceněných tankování a nabíjení dělené odpovídajícím množstvím, zvlášť pro litry a kWh':'Costs divided by quantity for priced fuel and charging entries, separately for litres and kWh'}">
         <div class="stat-label">${cs?'Průměrná jednotková cena':'Average unit price'}</div>
         <div class="stat-value small">${formatFuelPrices(quantities)}</div>
       </div>`:''}
-      ${renderConsumptionCard(consumption,selectedCars.length===1?selectedCars[0]:null)}
-      ${selectedCars.length===1?`<section class="chart-wrap consumption-trend" id="consumption-trend"
-        aria-label="${cs?'Trend spotřeby':'Consumption trend'}" hidden></section>`:''}
+      ${renderConsumptionCard(consumption,singleCarId?selectedCars[0]:null)}
     </div>`;
 }
 
@@ -3065,16 +2998,13 @@ function renderConsumptionCard(consumption,car){
   const value=formatConsumption(consumption);
   const count=[...consumption.values()].reduce((total,segments)=>total+segments.length,0);
   const measurements=count+' '+(cs?'měření':'measurements');
-  if(!car){
-    return `<div class="stat-card orange" title="${cs?'Vážená spotřeba podle ujetých kilometrů mezi plnými natankováními nebo nabitími':'Distance-weighted consumption between full refuels or charges'}">
-      <div class="stat-label">${label}</div><div class="stat-value small">${value}</div>
-      <div class="stat-sub">${measurements}</div>
-    </div>`;
-  }
-  const action=cs?'Trend spotřeby':'Consumption trend';
-  return `<button type="button" class="stat-card orange consumption-toggle" data-action="toggleConsumptionTrend"
-    data-id="${safeId(car.id)}" aria-controls="consumption-trend" aria-expanded="false"
-    aria-label="${esc(label+', '+value+', '+action)}" title="${action}">
+  const action=car?(cs?'Trend spotřeby':'Consumption trend'):(cs?'Rozpis spotřeby podle vozidel':'Consumption by vehicle');
+  const description=cs?'Spotřeba mezi plnými tankováními nebo nabitími, vážená podle ujeté vzdálenosti.':
+    'Consumption between full refuels or charges, weighted by distance.';
+  return `<button type="button" class="stat-card orange consumption-toggle"
+    data-action="${car?'openConsumptionTrend':'openFleetConsumption'}"${car?` data-id="${safeId(car.id)}"`:''}
+    aria-haspopup="dialog" aria-controls="analytics-dialog"
+    aria-label="${esc(label+', '+value+', '+action)}" title="${esc(description+' '+action)}">
     <span class="stat-label">${label}</span><span class="stat-value small">${value}</span>
     <span class="stat-sub">${measurements}</span><span class="consumption-corner" aria-hidden="true"></span>
   </button>`;
@@ -3086,7 +3016,7 @@ function consumptionTrendPoints(segments){
     .filter(point=>Number.isFinite(point.time))
     .sort((a,b)=>a.time-b.time||a.odo-b.odo)
     .map((point,index,points)=>({
-      ...point,trend:index<4?null:weightedConsumption(points.slice(index-4,index+1)),
+      ...point,trend:points.length<2?null:weightedConsumption(points.slice(Math.max(0,index-4),index+1)),
     }));
 }
 
@@ -3106,10 +3036,9 @@ function renderConsumptionPlot(points,unit,cs){
   const high=Math.ceil(max/step)*step+(max===min?step:0);
   const y=value=>100-(value-low)/(high-low)*100;
   const tickCount=Math.round((high-low)/step);
-  const axis=Array.from({length:tickCount+1},(_,i)=>{
-    const value=low+i*step;
-    return `<div class="trend-gridline" aria-hidden="true" style="top:${y(value).toFixed(3)}%"><span>${fmtNum(value,1)}</span></div>`;
-  }).join('');
+  const ticks=Array.from({length:tickCount+1},(_,i)=>low+i*step);
+  const axis=ticks.map(value=>`<span>${fmtNum(value,1)}</span>`).join('');
+  const grid=ticks.map(value=>`<div class="trend-gridline" aria-hidden="true" style="top:${y(value).toFixed(3)}%"></div>`).join('');
   const days=span/86400000;
   const shortSpan=days<180;
   const dateLabelCount=Math.min(days+1,shortSpan?3:5);
@@ -3119,16 +3048,23 @@ function renderConsumptionPlot(points,unit,cs){
     const label=shortSpan?fmtDate(date):date.slice(5,7)+'/'+date.slice(0,4);
     return `<span style="left:${x(firstTime+span*fraction)}%">${label}</span>`;
   }).join('');
-  const trend=points.filter(point=>point.trend!==null);
-  const path=trend.map(point=>`${x(point.time).toFixed(3)},${y(point.trend).toFixed(3)}`).join(' ');
-  const line=trend.length>1?`<svg class="trend-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-    <polyline points="${path}" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke" />
-  </svg>`:trend.length===1?`<span class="trend-first" aria-hidden="true" style="left:${x(trend[0].time)}%;top:${y(trend[0].trend)}%"></span>`:'';
+  const hasTrend=points.length>=2;
+  const path=series=>series.map(point=>`${x(point.time).toFixed(3)},${y(point.trend).toFixed(3)}`).join(' ');
+  const line=hasTrend?`<svg class="trend-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <polyline points="${path(points.slice(0,5))}" fill="none" stroke="currentColor" stroke-width="2.5"
+      stroke-dasharray="5 4" vector-effect="non-scaling-stroke" />
+    ${points.length>5?`<polyline points="${path(points.slice(4))}" fill="none" stroke="currentColor"
+      stroke-width="2.5" vector-effect="non-scaling-stroke" />`:''}
+  </svg>`:'';
+  const firstFull=points.length===5?points[4]:null;
+  const marker=firstFull?`<span class="trend-first" aria-hidden="true"
+    style="left:${x(firstFull.time)}%;top:${y(firstFull.trend)}%"></span>`:'';
   const rate=value=>fmtNum(value,1)+' '+unit+'/100 km';
-  const summaries=points.map(point=>{
+  const summaries=points.map((point,index)=>{
     const date=point.startDate&&point.startDate!==point.date?fmtDate(point.startDate)+' – '+fmtDate(point.date):fmtDate(point.date);
     const input=fmtNum(point.liters,2)+' '+unit+' / '+fmtNum(point.kmDiff)+' km';
-    return date+' · '+rate(point.val)+' · '+input+(point.trend===null?'':' · '+'Trend '+rate(point.trend));
+    const trendLabel=index<4?(cs?'Předběžný průměr':'Preliminary average'):'Trend';
+    return date+' · '+rate(point.val)+' · '+input+(point.trend===null?'':' · '+trendLabel+' '+rate(point.trend));
   });
   const pointButtons=points.map((point,i)=>`<button type="button" class="trend-point" data-action="selectConsumptionPoint"
     data-detail="${esc(summaries[i])}" aria-label="${esc(summaries[i])}" aria-pressed="${i===latest}"
@@ -3138,13 +3074,18 @@ function renderConsumptionPlot(points,unit,cs){
     <div class="trend-legend">
       <strong>${unitTitle}</strong>
       <span class="trend-key trend-key-point">${cs?'Měření':'Measurements'}</span>
-      ${trend.length?'<span class="trend-key trend-key-line">'+(cs?'Trend · posledních 5 měření':'Trend · last 5 measurements')+'</span>':
-        '<span>'+(cs?'Trend od 5 měření':'Trend from 5 measurements')+'</span>'}
+      ${hasTrend?`<span class="trend-key trend-key-preliminary">${cs?'Předběžný průměr':'Preliminary average'}</span>`:
+        `<span>${cs?'Trend od 2 měření':'Trend from 2 measurements'}</span>`}
+      ${points.length>=5?`<span class="trend-key ${firstFull?'trend-key-first':'trend-key-line'}">${cs?'Trend · posledních 5 měření':'Trend · last 5 measurements'}</span>`:''}
     </div>
-    <div class="trend-scroll" tabindex="0" role="group" aria-label="${cs?'Graf spotřeby':'Consumption chart'} (${unitTitle})">
-      <div class="trend-chart" style="--trend-width:${Math.max(300,Math.min(1800,points.length*22))}px">
-        <div class="trend-plot">${axis}${line}${pointButtons}</div>
-        <div class="trend-dates" aria-hidden="true">${dates}</div>
+    <div class="trend-frame">
+      <div class="trend-axis" aria-hidden="true">${axis}</div>
+      <div class="trend-scroll" tabindex="0" role="group"
+        aria-label="${cs?'Graf spotřeby':'Consumption chart'} (${fmtNum(low,1)}–${fmtNum(high,1)} ${unitTitle})">
+        <div class="trend-chart" style="--trend-width:${Math.max(270,Math.min(1800,points.length*22))}px">
+          <div class="trend-plot">${grid}${line}${marker}${pointButtons}</div>
+          <div class="trend-dates" aria-hidden="true">${dates}</div>
+        </div>
       </div>
     </div>
     <div class="trend-selection">
@@ -3157,23 +3098,309 @@ function renderConsumptionPlot(points,unit,cs){
   </section>`;
 }
 
-function toggleConsumptionTrend(button){
-  const panel=document.getElementById('consumption-trend');
-  const open=button.getAttribute('aria-expanded')!=='true';
-  button.setAttribute('aria-expanded',String(open));
-  panel.hidden=!open;
-  if(!open) return;
-  if(!panel.childElementCount){
-    const cs=state.lang==='cs';
-    const plots=FUEL_UNITS.map(unit=>{
-      const points=consumptionTrendPoints(calcConsumptions(button.dataset.id,unit));
-      return points.length?renderConsumptionPlot(points,unit,cs):'';
-    }).join('');
-    panel.innerHTML=`<h3>${cs?'Trend spotřeby':'Consumption trend'}</h3>`+(plots||
-      `<p class="trend-empty">${cs?'Pro graf je potřeba alespoň jedno platné měření s datem.':'The chart needs at least one dated measurement.'}</p>`);
-    panel.querySelectorAll('.trend-scroll').forEach(scroll=>{scroll.scrollLeft=scroll.scrollWidth;});
+function showAnalyticsDialog(title,markup,chart=false){
+  const dialog=document.getElementById('analytics-dialog');
+  document.getElementById('analytics-dialog-title').textContent=title;
+  document.getElementById('analytics-dialog-body').innerHTML=markup;
+  dialog.classList.toggle('analytics-dialog-chart',chart);
+  if(dialog.open) dialog.querySelector('[autofocus]')?.focus({preventScroll:true});
+  else dialog.showModal();
+  dialog.scrollTop=0;
+}
+
+function openFleetConsumption(){
+  const cs=state.lang==='cs';
+  const cars=analyticsVehicles();
+  const carData=cars.map(car=>({car,units:consumptionByUnit([car])}));
+  const title=cs?'Průměrná spotřeba podle vozidel':'Average consumption by vehicle';
+  const renderRates=units=>FUEL_UNITS.map(unit=>{
+    const segments=units.get(unit);
+    if(!segments.length) return '';
+    const {quantity,km,average}=summarizeConsumption(segments);
+    return `<div class="fleet-consumption-rate"><strong>${fmtNum(average,1)} ${unit}/100 km</strong>
+      <small>${fmtNum(quantity,2)} ${unit} / ${fmtNum(km)} km · ${segments.length} ${cs?'měření':'measurements'}</small></div>`;
+  }).join('');
+  const fleetRates=renderRates(new Map(FUEL_UNITS.map(unit=>[unit,carData.flatMap(({units})=>units.get(unit))])));
+  const noData=cs?'Bez platného měření':'No valid measurements';
+  const rows=carData.map(({car,units})=>{
+    const name=[car.make,car.model].filter(Boolean).join(' ')||car.id;
+    const rates=renderRates(units);
+    const hasTrend=[...units.values()].some(segments=>segments.some(segment=>segment.date));
+    const trendLabel=cs?'Trend spotřeby':'Consumption trend';
+    return `<li><div><strong>${esc(name)}</strong>${rates||`<small>${noData}</small>`}</div>
+      ${hasTrend?`<button type="button" class="btn btn-ghost" data-action="openConsumptionTrend" data-id="${safeId(car.id)}"
+        data-from-fleet="true" aria-label="${esc(trendLabel+' · '+name)}">${cs?'Graf':'Chart'}</button>`:''}</li>`;
+  }).join('');
+  showAnalyticsDialog(title,`<div class="chart-month-details fleet-consumption-summary">
+    <strong>${cs?'Celkem za výběr':'Selection total'}</strong>
+    ${fleetRates||`<small>${noData}</small>`}
+  </div>
+  <ul class="chart-month-items fleet-consumption-list">${rows}</ul>`);
+}
+
+function openConsumptionTrend(carId,fromFleet=false){
+  const cs=state.lang==='cs';
+  const plots=FUEL_UNITS.map(unit=>{
+    const points=consumptionTrendPoints(calcConsumptions(carId,unit));
+    return points.length?renderConsumptionPlot(points,unit,cs):'';
+  }).join('');
+  const car=getCar(carId);
+  const title=cs?'Trend spotřeby':'Consumption trend';
+  const name=[car?.make,car?.model].filter(Boolean).join(' ');
+  const back=fromFleet?`<button type="button" class="btn btn-ghost fleet-consumption-back"
+    data-action="openFleetConsumption">${cs?'Zpět na rozpis':'Back to breakdown'}</button>`:'';
+  showAnalyticsDialog(name?title+' · '+name:title,back+(plots||
+    `<p class="trend-empty">${cs?'Pro graf je potřeba alespoň jedno platné měření s datem.':'The chart needs at least one dated measurement.'}</p>`),true);
+  document.getElementById('analytics-dialog-body').querySelectorAll('.trend-scroll').forEach(scroll=>{
+    scroll.scrollLeft=scroll.scrollWidth;
+  });
+}
+
+function monthlyCostLink(carId,label){
+  return `<button type="button" class="monthly-cost-link" data-action="openMonthlyCosts" data-id="${safeId(carId)}"
+    aria-haspopup="dialog" aria-controls="analytics-dialog">${label}</button>`;
+}
+
+function openMonthlyCosts(carId){
+  const cs=state.lang==='cs';
+  const selected=carId||state.analyticsCarId;
+  const cars=analyticsVehicles(selected);
+  const {months,totals}=monthlyExpenses(cars.flatMap(car=>getCarRecords(car.id)),cars.flatMap(car=>getCarFuels(car.id)));
+  const expense=operatingCosts(totals);
+  const title=cs?'Průměrné měsíční náklady na provoz':'Average monthly operating costs';
+  if(!months.size){
+    showAnalyticsDialog(title,`<p>${cs?'Pro výpočet chybí záznamy s datem.':'The calculation needs dated entries.'}</p>`);
+    return;
   }
-  panel.scrollIntoView({block:'nearest'});
+  const carLabel=analyticsSelectionLabel(cars,selected);
+  const monthLabel=cs?'Počet měsíců se záznamem':'Months with entries';
+  const serviceLabel=cs?'Servis':'Service';
+  const fuelLabel=cs?'Palivo a nabíjení':'Fuel and charging';
+  const totalLabel=cs?'Provoz celkem':'Total operating costs';
+  const rows=[...months.keys()].sort().reverse().map(month=>{
+    const {service=0,administration=0,fuel=0}=months.get(month);
+    return `<tr><th scope="row">${esc(diaryMonthLabel(month))}</th>
+      <td>${fmtMoney(service)}</td><td>${fmtMoney(administration)}</td><td>${fmtMoney(fuel)}</td>
+      <td>${fmtMoney(operatingCosts({service,administration,fuel}))}</td></tr>`;
+  }).join('');
+  showAnalyticsDialog(title,`<div class="monthly-cost-detail">
+    ${carLabel?`<p><strong>${esc(carLabel)}</strong></p>`:''}
+    <p>${fmtMoney(expense)} ÷ ${months.size} = <strong>${fmtMoney(expense/months.size)} ${cs?'/ měsíc':'/ month'}</strong></p>
+    <p class="trend-empty">${monthLabel}: ${months.size}. ${cs?'Částka zahrnuje datované výdaje za servis, administrativu, palivo a nabíjení. Počítají se měsíce s datovaným záznamem, tankováním nebo nabíjením.':'The total includes dated service, administration, fuel and charging expenses. Months count when they contain a dated record, refuel or charge.'}</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="${cs?'Rozpis podle měsíců':'Monthly breakdown'}">
+      <table><thead><tr><th scope="col">${cs?'Měsíc':'Month'}</th><th scope="col">${serviceLabel}</th>
+        <th scope="col">${getCatDisplay('Administrativa')}</th><th scope="col">${fuelLabel}</th>
+        <th scope="col">${totalLabel}</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><th scope="row">${cs?'Celkem':'Total'}</th><td>${fmtMoney(totals.service)}</td>
+        <td>${fmtMoney(totals.administration)}</td><td>${fmtMoney(totals.fuel)}</td><td>${fmtMoney(expense)}</td></tr></tfoot></table>
+    </div>
+  </div>`);
+}
+
+function analyticsSelectionLabel(cars,selection=state.analyticsCarId){
+  const cs=state.lang==='cs';
+  if(cars.length===1) return [cars[0].make,cars[0].model].filter(Boolean).join(' ');
+  return selection==='__all__'?(cs?'Všechna vozidla včetně archivu':'All vehicles including archive'):
+    (cs?'Všechna vozidla v provozu':'All vehicles in service');
+}
+
+function renderTotalExpensesCard(total,carId){
+  const cs=state.lang==='cs';
+  return `<button type="button" class="stat-card yellow consumption-toggle" data-action="openTotalExpenses"${carId?` data-id="${safeId(carId)}"`:''}
+    aria-haspopup="dialog" aria-controls="analytics-dialog"
+    title="${cs?'Součet všech evidovaných výdajů včetně pořízení vozidla, tankování a nabíjení. Otevřít rozpis podle kategorií.':'Sum of all recorded expenses, including vehicle purchases, refuelling and charging. Open the breakdown by category.'}">
+    <span class="stat-label">${t('total_spent')}</span>
+    <span class="stat-value small">${fmtMoney(total)}</span>
+    ${carId?'':`<span class="stat-sub">${cs?'Všechny kategorie':'All categories'}</span>`}
+    <span class="consumption-corner" aria-hidden="true"></span>
+  </button>`;
+}
+
+function openTotalExpenses(carId){
+  const cs=state.lang==='cs';
+  const cars=analyticsVehicles(carId||state.analyticsCarId);
+  if(!cars.length) return;
+  const records=cars.flatMap(car=>getCarRecords(car.id));
+  const fuels=cars.flatMap(car=>getCarFuels(car.id));
+  const {fuel:fuelCost,total:grandTotal}=expenseTotals(records,fuels);
+  const categories=[...expenseTotalsByCategory(records)].map(([category,amount])=>({
+    label:category?getCatDisplay(category):(cs?'Ostatní':'Other'),
+    amount,
+    color:Object.hasOwn(CAT_COLORS,category)?CAT_COLORS[category]:'var(--blue)',
+  }));
+  if(fuels.length) categories.push({label:cs?'Palivo a nabíjení':'Fuel and charging',amount:fuelCost,color:'var(--accent)'});
+  categories.sort((a,b)=>b.amount-a.amount);
+  const scale=categories.reduce((max,{amount})=>Math.max(max,Math.abs(amount)),0)||1;
+  const carLabel=analyticsSelectionLabel(cars);
+  const rows=categories.map(({label,amount,color})=>`<li>
+    <span>${esc(label)}</span><strong>${fmtMoney(amount)}</strong>
+    <span class="cat-bar-wrap" aria-hidden="true">
+      <span class="cat-bar-fill" style="width:${(Math.abs(amount)/scale*100).toFixed(1)}%;background:${color}"></span>
+    </span>
+  </li>`).join('');
+  showAnalyticsDialog(t('total_spent'),`
+    ${carLabel?`<p class="trend-empty">${esc(carLabel)}</p>`:''}
+    ${rows?`<ul class="chart-month-items expense-detail-items total-expense-items">${rows}</ul>`:
+      `<p class="trend-empty">${cs?'Pro toto vozidlo zatím nejsou evidované výdaje.':'This vehicle has no recorded expenses yet.'}</p>`}
+    <p class="chart-month-total total-expense-sum">
+      <strong>${cs?'Celkem':'Total'}</strong><strong>${fmtMoney(grandTotal)}</strong>
+    </p>`);
+}
+
+function barChartTickStep(span){
+  const roughStep=span/4;
+  const magnitude=10**Math.floor(Math.log10(roughStep));
+  return [1,2,2.5,5,10].map(v=>v*magnitude).find(v=>v>=roughStep);
+}
+
+function renderMileageChart(periods,renderPeriod,showLegend){
+  const cs=state.lang==='cs';
+  const byMonth=new Map(periods);
+  const vehicles=new Map();
+  let max=0;
+  for(const [,entries] of periods){
+    let total=0;
+    for(const entry of entries){
+      vehicles.set(entry.id,entry);
+      total+=entry.km;
+    }
+    max=Math.max(max,total);
+  }
+  const step=barChartTickStep(max);
+  const scale=4*step;
+  const ticks=Array.from({length:5},(_,i)=>(4-i)*step);
+  const percent=km=>km/scale*100;
+  const axisFormat=new Intl.NumberFormat(cs?'cs-CZ':'en-US',{maximumFractionDigits:2});
+  const formatTick=km=>km>=1000?axisFormat.format(km/1000)+'k':axisFormat.format(km);
+  const axis=ticks.map(km=>`<div class="bar-chart-ylabel">${formatTick(km)}</div>`).join('');
+  const grid=ticks.map(km=>`<div class="bar-chart-gridline${km===0?' bar-chart-zero':''}"></div>`).join('');
+  const ordinal=month=>Number(month.slice(0,4))*12+Number(month.slice(5,7))-1;
+  const first=ordinal(periods.at(-1)[0]);
+  const last=ordinal(periods[0][0]);
+  const bars=[];
+  const details=[];
+  for(let index=first;index<=last;index++){
+    const month=String(Math.floor(index/12)).padStart(4,'0')+'-'+String(index%12+1).padStart(2,'0');
+    const entries=byMonth.get(month)||[];
+    const label=diaryMonthLabel(month);
+    let total=0;
+    const segments=entries.map(({km,color})=>{
+      const bottom=percent(total);
+      total+=km;
+      return `<span class="bar-segment" style="bottom:${bottom}%;height:${percent(km)}%;background:${color}"></span>`;
+    }).join('');
+    const description=esc(label+' · '+fmtNum(total)+' km');
+    bars.push(`<button type="button" class="bar-col" data-action="selectAnalyticsMonth" data-month="${month}"
+      aria-label="${description}" title="${description}" aria-pressed="${index===last}" aria-controls="mileage-month-details">
+      <span class="bar-stack" aria-hidden="true">${segments}</span>
+      <span class="bar-label">${month.slice(5,7)}/${month.slice(2,4)}</span>
+    </button>`);
+    details.push(`<div data-month-detail="${month}" ${index!==last?'hidden':''}>
+      ${renderPeriod(label,entries)}
+      ${entries.length?'':`<p class="trend-empty">${cs?'V tomto měsíci není zaznamenaný přírůstek.':'No increase was recorded for this month.'}</p>`}
+    </div>`);
+  }
+  const legend=showLegend?`<div class="bar-chart-legend">${[...vehicles.values()].map(({name,color})=>
+    `<span class="bar-chart-leg"><span class="mileage-swatch" style="background:${color}" aria-hidden="true"></span><span>${esc(name)}</span></span>`).join('')}</div>`:'';
+  return `<div class="mileage-chart">
+    ${legend}
+    <div class="bar-chart-outer">
+      <span class="mileage-chart-unit" aria-hidden="true">km</span>
+      <div class="bar-chart-yaxis" aria-hidden="true">${axis}</div>
+      <div class="bar-chart-scroll" tabindex="0" role="group" aria-label="${cs?'Měsíční nájezd v kilometrech':'Monthly mileage in kilometres'}">
+        <div class="bar-chart-inner" style="--month-count:${bars.length}">
+          <div class="bar-chart-gridlines" aria-hidden="true">${grid}</div>
+          <div class="bar-chart">${bars.join('')}</div>
+        </div>
+      </div>
+    </div>
+    <div class="chart-month-details" id="mileage-month-details" aria-live="polite">${details.join('')}</div>
+  </div>`;
+}
+
+function openMileageDetail(carId,period){
+  const cs=state.lang==='cs';
+  const cars=analyticsVehicles(carId||state.analyticsCarId);
+  if(!cars.length) return;
+  const yearOnly=period==='year';
+  const today=new Date();
+  const year=today.getFullYear();
+  const start=yearOnly?year+'-01-01':'';
+  const end=yearOnly?localIsoDate(today):null;
+  const months=new Map();
+  const undated=[];
+  const kmLabel=km=>fmtNum(km)+' km';
+  const totalOf=entries=>entries.reduce((sum,entry)=>sum+entry.km,0);
+  const palette=['var(--accent)','var(--green)','var(--amber)','var(--accent2)','var(--blue)','var(--red)','#40a9be','#e36da4'];
+  for(const [index,car] of cars.entries()){
+    const color=palette[index%palette.length];
+    const model=[car.make,car.model].filter(Boolean).join(' ');
+    const name=[model,car.plate].filter(Boolean).join(' · ')||car.id;
+    let datedKm=0;
+    for(const [month,km] of monthlyMileage(car,start,end)){
+      if(!km) continue;
+      datedKm+=km;
+      if(!months.has(month)) months.set(month,[]);
+      months.get(month).push({id:car.id,name,color,km});
+    }
+    const remainder=yearOnly?0:getKmDriven(car.id)-datedKm;
+    if(remainder>0) undated.push({name,km:remainder});
+  }
+
+  const periods=[...months].sort(([a],[b])=>b.localeCompare(a));
+  const monthTotals=periods.map(([month,entries])=>({month,km:totalOf(entries)}));
+  const total=totalOf(monthTotals)+totalOf(undated);
+  const peak=yearOnly?monthTotals.reduce((max,{km})=>Math.max(max,km),0):0;
+  const peakMonths=monthTotals.filter(({km})=>km===peak).map(({month})=>diaryMonthLabel(month)).join(', ');
+  const title=yearOnly?`${t('km_this_year')} · ${year}`:(cs?'Celkem ujeto':'Total driven');
+  const scope=analyticsSelectionLabel(cars);
+  const renderPeriod=(label,entries)=>`
+    <div class="chart-month-total"><strong>${esc(label)}</strong><strong>${kmLabel(totalOf(entries))}</strong></div>
+    ${cars.length>1&&entries.length?`<ul class="mileage-vehicles">${entries.map(({name,km})=>
+      `<li><span>${esc(name)}</span><span>${kmLabel(km)}</span></li>`).join('')}</ul>`:''}`;
+  const chart=!yearOnly&&periods.length?renderMileageChart(periods,renderPeriod,cars.length>1):'';
+  const yearRows=yearOnly?periods.map(([month,entries])=>
+    `<li class="mileage-period">${renderPeriod(diaryMonthLabel(month),entries)}</li>`).join(''):'';
+  const undatedDetail=undated.length?`<div class="mileage-period">${renderPeriod(cs?'Odečty bez data':'Undated readings',undated)}</div>`:'';
+  showAnalyticsDialog(title,`<div class="mileage-detail">
+    ${scope?`<p class="trend-empty">${esc(scope)}</p>`:''}
+    <p class="chart-month-total"><strong>${cs?'Celkem':'Total'}</strong><strong>${kmLabel(total)}</strong></p>
+    ${yearOnly&&peak?`<p class="mileage-peak"><strong>${cs?'Nejvyšší měsíční přírůstek':'Highest monthly increase'}</strong>
+      <span>${esc(peakMonths)} · ${kmLabel(peak)}</span></p>`:''}
+    ${periods.length?`<p class="trend-empty">${cs?'Kilometry se přiřazují k měsíci odečtu tachometru. Přírůstek může zahrnovat i jízdy z předchozích měsíců.':'Distance is assigned to the month of the odometer reading. It can include trips from earlier months.'}</p>
+      ${chart}${yearRows?`<ul class="mileage-periods">${yearRows}</ul>`:''}`:
+      `<p class="trend-empty">${cs?'Pro toto období zatím není evidovaný žádný datovaný přírůstek kilometrů.':'No dated mileage increase has been recorded for this period yet.'}</p>`}
+    ${undatedDetail}
+  </div>`);
+  const scroll=document.getElementById('analytics-dialog-body').querySelector('.mileage-chart .bar-chart-scroll');
+  if(scroll) scroll.scrollLeft=scroll.scrollWidth;
+}
+
+function openExpenseDetail(type){
+  const cs=state.lang==='cs';
+  const cars=analyticsVehicles();
+  const records=cars.flatMap(car=>getCarRecords(car.id))
+    .filter(record=>recordExpenseType(record)===type)
+    .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const isService=type==='service';
+  const title=isService?(cs?'Celkem servis':'Total service'):getCatDisplay('Administrativa');
+  if(!records.length){
+    const empty=isService?(cs?'Ve výběru nejsou žádné servisní výdaje.':'There are no service expenses for this selection.'):
+      (cs?'Ve výběru nejsou žádné výdaje za administrativu.':'There are no administration expenses for this selection.');
+    showAnalyticsDialog(title,`<p>${empty}</p>`);
+    return;
+  }
+  const carNames=new Map(cars.map(car=>[car.id,[car.make,car.model].filter(Boolean).join(' ')]));
+  const rows=records.map(record=>{
+    const date=record.date?fmtDate(record.date):(cs?'Bez data':'Undated');
+    const caption=[date,carNames.get(record.carId),isService?getCatDisplay(record.cat):''].filter(Boolean).join(' · ');
+    return `<li><div><span>${esc(record.desc||title)}</span><small>${esc(caption)}</small></div>
+      <strong>${fmtMoney(recordCost(record))}</strong></li>`;
+  }).join('');
+  showAnalyticsDialog(title,`<p class="chart-month-total"><span>${cs?'Celkem':'Total'}</span>
+    <strong>${fmtMoney(records.reduce((sum,record)=>sum+recordCost(record),0))}</strong></p>
+    <ul class="chart-month-items expense-detail-items">${rows}</ul>`);
 }
 
 function selectConsumptionPoint(point){
@@ -3230,18 +3457,15 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
   // Compute metrics for each car — value null = data not available
   const carStats=comparePool.map(car=>{
     const km=getKmDriven(car.id);
-    const svcCost=getServiceCost(car.id);
-    const fuelCost=getTotalFuelCost(car.id);
-    const totalCost=svcCost+fuelCost;
     const records=getCarRecords(car.id);
     const fuels=getCarFuels(car.id);
-    const serviceRecords=records.some(r=>!isPurchase(r));
-    const hasOperatingCosts=serviceRecords||fuels.length>0;
-    const datedRecords=records.filter(r=>r.date&&!isPurchase(r));
-    const datedFuels=fuels.filter(f=>f.date);
-    const datedService=datedRecords.reduce((sum,r)=>sum+recordCost(r),0);
-    const datedFuel=datedFuels.reduce((sum,f)=>sum+(f.cost||0),0);
-    const monthCount=countRecordedMonths(records,fuels);
+    const {fuel:fuelCost,operating:totalCost}=expenseTotals(records,fuels);
+    const hasOperatingCosts=records.some(r=>!isPurchase(r))||fuels.length>0;
+    const {months,totals}=monthlyExpenses(records,fuels);
+    const hasDatedService=records.some(r=>r.date&&recordExpenseType(r)==='service');
+    const hasDatedOperatingCosts=hasDatedService||
+      records.some(r=>r.date&&recordExpenseType(r)==='administration')||fuels.some(f=>f.date);
+    const monthCount=months.size;
     const consumption=consumptionByUnit([car]);
     const quantities=fuelQuantities(fuels);
     return{
@@ -3252,8 +3476,8 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
       fuelCostPerKm:      km>0&&fuels.length?fuelCost/km:null,
       avgConsumption:     weightedConsumption(consumption.get('l'))||null,
       avgElectricUse:     weightedConsumption(consumption.get('kWh'))||null,
-      avgCostPerMonth:    monthCount&&(datedRecords.length||datedFuels.length)?(datedService+datedFuel)/monthCount:null,
-      avgServicePerMonth: monthCount&&datedRecords.length?datedService/monthCount:null,
+      avgCostPerMonth:    hasDatedOperatingCosts?operatingCosts(totals)/monthCount:null,
+      avgServicePerMonth: hasDatedService?totals.service/monthCount:null,
       avgPricePerLiter:   quantities.find(x=>x.unit==='l')?.price??null,
       avgPricePerKwh:     quantities.find(x=>x.unit==='kWh')?.price??null,
       km12m:              getKmLast12Months(car.id),
@@ -3263,7 +3487,7 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
   // Helper: build a ranking card for a single metric.
   // lowerIsBetter=true → lowest value = green (best)
   // lowerIsBetter=false → neutral (informational), higher = warm colour
-  function buildRankingCard(titleCs, titleEn, hintCs, hintEn, getValue, formatVal, lowerIsBetter){
+  function buildRankingCard(titleCs, titleEn, tooltipCs, tooltipEn, getValue, formatVal, lowerIsBetter, monthlyDetail=false){
     const title=cs?titleCs:titleEn;
 
     // Split into cars with data and without
@@ -3297,7 +3521,7 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
         ${carDotHtml(s.car.color||null,'cmp-dot')}
         <span class="cmp-row-name" title="${carName}${s.car.plate?' · '+esc(s.car.plate):''}">${carName}${plate}</span>
         <div class="cmp-bar-wrap"><div class="cmp-bar-fill" style="width:${barPct}%"></div></div>
-        <span class="cmp-row-val">${formatVal(val)}</span>
+        <span class="cmp-row-val">${monthlyDetail?monthlyCostLink(s.car.id,formatVal(val)):formatVal(val)}</span>
       </div>`;
     }).join('');
 
@@ -3313,7 +3537,7 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
       </div>`;
     }).join('');
 
-    return `<div class="cmp-card">
+    return `<div class="cmp-card" title="${esc(cs?tooltipCs:tooltipEn)}">
       <div class="cmp-card-title">${esc(title)}</div>
       ${rowsHtml}${naRowsHtml}
     </div>`;
@@ -3328,37 +3552,37 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
 
   const rankingCardsHtml=[
     buildRankingCard('Průměrná spotřeba','Avg. consumption',
-      'nižší = lepší','lower = better',
+      'Průměrná spotřeba mezi plnými tankováními, vážená podle vzdálenosti.','Distance-weighted average consumption between full refuels.',
       s=>s.avgConsumption, fmtConsumption, true),
     buildRankingCard('Průměrná spotřeba elektřiny','Avg. electricity use',
-      'nižší = lepší','lower = better',
+      'Průměrná spotřeba elektřiny mezi plnými nabitími, vážená podle vzdálenosti.','Distance-weighted average electricity use between full charges.',
       s=>s.avgElectricUse, v=>fmtNum(v,1)+' kWh/100 km', true),
-    buildRankingCard('Cena za km (vše)','Cost per km (total)',
-      'nižší = lepší · servis + palivo','lower = better · service + fuel',
+    buildRankingCard('Provozní náklady za km','Operating cost per km',
+      'Výdaje za servis, administrativu, tankování a nabíjení dělené celkovým nájezdem.','Service, administration, refuelling and charging expenses divided by total distance.',
       s=>s.costPerKm, fmtCzkKm, true),
     buildRankingCard('Cena za km (palivo)','Fuel cost per km',
-      'nižší = lepší','lower = better',
+      'Výdaje za tankování a nabíjení dělené celkovým nájezdem.','Refuelling and charging expenses divided by total distance.',
       s=>s.fuelCostPerKm, fmtCzkKm, true),
     buildRankingCard('Průměrná cena za litr','Avg. price per litre',
-      'nižší = lepší','lower = better',
+      'Výdaje za tankování s uvedenou cenou dělené odpovídajícím počtem litrů.','Cost of priced refuels divided by their total litres.',
       s=>s.avgPricePerLiter, fmtLiter, true),
     buildRankingCard('Průměrná cena za kWh','Avg. price per kWh',
-      'nižší = lepší','lower = better',
+      'Výdaje za nabíjení s uvedenou cenou dělené odpovídajícím množstvím energie v kWh.','Cost of priced charges divided by their total energy in kWh.',
       s=>s.avgPricePerKwh, v=>fmtNum(v,2)+' Kč/kWh', true),
-    buildRankingCard('Celkové průměrné náklady / měsíc','Total avg. cost / month',
-      '','',
-      s=>s.avgCostPerMonth, fmtCzk, true),
+    buildRankingCard('Průměrné provozní náklady / měsíc','Avg. operating cost / month',
+      'Datované výdaje za servis, administrativu, tankování a nabíjení dělené počtem měsíců se záznamem.','Dated service, administration, refuelling and charging expenses divided by the number of months with entries.',
+      s=>s.avgCostPerMonth, fmtCzk, true, true),
     buildRankingCard('Průměrné náklady za servis','Avg. service cost / month',
-      '','',
+      'Datované výdaje za servis dělené počtem měsíců se záznamem.','Dated service expenses divided by the number of months with entries.',
       s=>s.avgServicePerMonth, fmtCzk, true),
-    buildRankingCard('Celkové náklady','Total costs',
-      'servis + palivo · bez nákupu','service + fuel · excl. purchase',
+    buildRankingCard('Celkové náklady na provoz','Total operating costs',
+      'Součet výdajů za servis, administrativu, tankování a nabíjení.','Sum of service, administration, refuelling and charging expenses.',
       s=>s.totalCost, fmtCzk, true),
     buildRankingCard('Celkový nájezd','Total mileage',
-      'informativní','informational',
+      'Rozdíl mezi nejvyšším evidovaným a počátečním stavem tachometru.','Difference between the highest recorded and starting odometer readings.',
       s=>s.km, fmtKm, false),
     buildRankingCard('Nájezd za posledních 12 měsíců','Mileage (last 12 months)',
-      'informativní','informational',
+      'Kilometry ujeté za posledních 12 měsíců podle odečtů tachometru.','Distance driven over the last 12 months based on odometer readings.',
       s=>s.km12m, fmtKm, false),
   ].filter(Boolean).join('');
 
@@ -3366,8 +3590,8 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
   // Columns = metrics, rows = cars
   const tableCols=[
     {key:'km',         labelCs:'Nájezd',          labelEn:'Mileage',        fmt:fmtKm,          lower:false},
-    {key:'totalCost',  labelCs:'Náklady celkem',   labelEn:'Total costs',    fmt:fmtCzk,         lower:true},
-    {key:'costPerKm',  labelCs:'Kč/km (vše)',      labelEn:'Cost/km (all)',  fmt:fmtCzkKm,       lower:true},
+    {key:'totalCost',  labelCs:'Provoz celkem',    labelEn:'Total operating costs',    fmt:fmtCzk,         lower:true},
+    {key:'costPerKm',  labelCs:'Provoz Kč/km',     labelEn:'Operating cost/km',  fmt:fmtCzkKm,       lower:true},
     {key:'fuelCostPerKm',labelCs:'Kč/km (palivo)', labelEn:'Fuel cost/km',  fmt:fmtCzkKm,       lower:true},
     {key:'avgConsumption',labelCs:'l/100km',        labelEn:'l/100km',       fmt:fmtConsumption, lower:true},
     ...(carStats.some(s=>s.avgElectricUse!==null)?[{key:'avgElectricUse',labelCs:'kWh/100 km',labelEn:'kWh/100 km',fmt:v=>fmtNum(v,1)+' kWh/100 km',lower:true}]:[]),
@@ -3420,7 +3644,7 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
         if(isBest) cls='cell-best';
         else if(isWorst) cls='cell-worst';
       }
-      return `<td class="${cls}">${col.fmt(val)}</td>`;
+      return `<td class="${cls}">${col.key==='avgCostPerMonth'?monthlyCostLink(car.id,col.fmt(val)):col.fmt(val)}</td>`;
     }).join('');
     return `<tr><td>${carDotHtml(car.color||null,'cmp-dot')}${esc(carName)}${car.plate?` <span style="font-size:.7rem;color:var(--text3);font-family:var(--font-mono)">${esc(car.plate)}</span>`:''}</td>${cellsHtml}</tr>`;
   }).join('');
@@ -3444,13 +3668,15 @@ function renderAnalyticsCompareContent(el, tabBarHtml, cs){
 }
 
 function selectAnalyticsMonth(button){
-  const chart=button.closest('.chart-wrap');
+  const chart=button.closest('.bar-chart');
+  const details=document.getElementById(button.getAttribute('aria-controls'));
+  if(!chart||!details) return;
   const month=button.dataset.month;
   chart.querySelectorAll('.bar-col').forEach(item=>{
     item.setAttribute('aria-pressed',String(item===button));
   });
-  chart.querySelectorAll('[data-month-detail]').forEach(detail=>{
-    detail.hidden=detail.dataset.monthDetail!==month;
+  details.querySelectorAll('[data-month-detail]').forEach(detail=>{
+    detail.toggleAttribute('hidden',detail.dataset.monthDetail!==month);
   });
 }
 
@@ -4051,8 +4277,9 @@ function saveRecord(){
 
 function deleteRecord(id){
   if(!confirm(t('confirm_delete')))return;
+  if(!saveData({records:state.records.filter(r=>r.id!==id)})) return;
   if(state.selectedRecordId===id) state.selectedRecordId=null;
-  state.records=state.records.filter(r=>r.id!==id);saveData();renderAll();
+  renderAll();
 }
 
 // ─── FUEL MODAL ──────────────────────────────────────────────
@@ -4143,7 +4370,8 @@ function saveFuel(){
 
 function deleteFuel(id){
   if(!confirm(t('confirm_delete')))return;
-  state.fuels=state.fuels.filter(f=>f.id!==id);saveData();renderAll();
+  if(!saveData({fuels:state.fuels.filter(f=>f.id!==id)})) return;
+  renderAll();
 }
 
 // ─── CAR MODAL ───────────────────────────────────────────────
@@ -4804,14 +5032,18 @@ function saveCar(){
 
 function deleteCar(){
   if(!confirm(t('confirm_delete_car')))return;
-  state.records=state.records.filter(r=>r.carId!==state.editingCarId);
-  state.fuels=state.fuels.filter(f=>f.carId!==state.editingCarId);
-  state.reminders=state.reminders.filter(r=>r.carId!==state.editingCarId);
-  state.cars=state.cars.filter(c=>c.id!==state.editingCarId);
-  state.currentCarId=state.cars[0]?.id||null;
+  const carId=state.editingCarId;
+  const cars=state.cars.filter(car=>car.id!==carId);
+  if(!saveData({
+    cars,
+    currentCarId:cars[0]?.id??null,
+    records:state.records.filter(record=>record.carId!==carId),
+    fuels:state.fuels.filter(fuel=>fuel.carId!==carId),
+    reminders:state.reminders.filter(reminder=>reminder.carId!==carId),
+    jobs:state.jobs.filter(job=>job.carId!==carId),
+  })) return;
   _wizardDraftData={};
   state.editingCarId=null;
-  saveData();
   showPage('fleet');
   showToast(state.lang==='cs'?'Vozidlo smazáno':'Vehicle deleted','success');
 }
@@ -4824,8 +5056,8 @@ function archiveCar(id){
   if(!car) return;
   const cs = state.lang==='cs';
   if(!confirm(cs
-    ? `Přesunout „${car.make||''} ${car.model||''}" do archivu?\nVozidlo bude označeno jako vyřazené, přestane se zobrazovat v Servisu a Připomínkách. Historie záznamů zůstane zachována.`
-    : `Move "${car.make||''} ${car.model||''}" to archive?\nThe vehicle will be marked as decommissioned and hidden from Service and Reminders. All records remain intact.`)) return;
+    ? `Přesunout „${car.make||''} ${car.model||''}" do archivu?\nVozidlo bude označeno jako vyřazené, zmizí z Připomínek a jeho zakázky zůstanou v Servisu označené jako archivované. Historie záznamů zůstane zachována.`
+    : `Move "${car.make||''} ${car.model||''}" to archive?\nThe vehicle will be marked as decommissioned and hidden from Reminders. Its work orders stay visible in Service with an archived label. All records remain intact.`)) return;
   car.status = 'decommissioned';
   if(!car.decommissioned) car.decommissioned = new Date().toISOString().slice(0,10);
   saveData();
@@ -4934,8 +5166,8 @@ function deleteReminder(id){state.reminders=state.reminders.filter(r=>r.id!==id)
 // ─── IMPORT / EXPORT ─────────────────────────────────────────
 // Backup schema version. Bump when the shape changes (adding/removing top-level fields).
 const BACKUP_SCHEMA_VERSION = 2;
-const APP_VERSION = '3.21.0';
-const APP_BUILD = '20261202-008';
+const APP_VERSION = '3.22.0';
+const APP_BUILD = '20261204-013';
 
 function exportData(){
   const now=new Date();
@@ -5419,7 +5651,7 @@ function renderSettings(){
         <div class="settings-card settings-col-card">
           <div class="settings-info-row"><span>${cs?'Aktivních vozidel':'Active vehicles'}</span><span>${activeCars}</span></div>
           <div class="settings-info-row"><span>${cs?'Neaktivních vozidel':'Inactive vehicles'}</span><span>${inactiveCars}</span></div>
-          <div class="settings-info-row"><span>${cs?'Servisních záznamů':'Service records'}</span><span>${totalRecords}</span></div>
+          <div class="settings-info-row"><span>${cs?'Záznamů výdajů':'Expense records'}</span><span>${totalRecords}</span></div>
           <div class="settings-info-row"><span>${cs?'Záznamů tankování':'Fuel entries'}</span><span>${totalFuels}</span></div>
         </div>
 
@@ -5548,12 +5780,12 @@ function renderDataManagement(){
     <div class="settings-grid" style="margin-bottom:28px;">
       <div class="settings-card" style="border-color:var(--amber);">
         <div class="settings-card-title" style="color:var(--amber)">${cs?'Smazat provozní data':'Delete operational data'}</div>
-        <div class="settings-card-desc">${cs?'Smaže záznamy servisu a tankování. Vozidla a jejich nastavení zůstanou zachována.':'Deletes service records and fuel entries. Vehicles and their settings will be kept.'}</div>
+        <div class="settings-card-desc">${cs?'Smaže záznamy servisu, tankování a ručně zadané připomínky. Vozidla a plánované zakázky zůstanou zachované.':'Deletes service records, fuel entries and manual reminders. Vehicles and work orders are kept.'}</div>
         <button class="btn btn-ghost" style="width:100%;justify-content:center;margin-top:4px;border-color:var(--amber);color:var(--amber);" data-action="confirmDeleteOperational">${cs?'Smazat záznamy a tankování':'Delete records & fuel'}</button>
       </div>
       <div class="settings-card" style="border-color:var(--red);">
         <div class="settings-card-title" style="color:var(--red)">${cs?'Smazat veškerá data':'Delete all data'}</div>
-        <div class="settings-card-desc">${cs?'Nevratně smaže všechna vozidla, záznamy, tankování a připomínky. Tuto akci nelze vzít zpět.':'Permanently deletes all vehicles, records, fuel entries and reminders. This cannot be undone.'}</div>
+        <div class="settings-card-desc">${cs?'Nevratně smaže všechna vozidla, záznamy, tankování, připomínky a servisní zakázky. Tuto akci nelze vzít zpět.':'Permanently deletes all vehicles, records, fuel entries, reminders and work orders. This cannot be undone.'}</div>
         <button class="btn btn-danger" data-action="confirmDeleteAll" style="width:100%;justify-content:center;margin-top:4px;">${cs?'Smazat vše':'Delete all'}</button>
       </div>
     </div>`;
@@ -5862,6 +6094,16 @@ const _sync = (function(){
 })();
 
 loadData();setLang(state.lang,false);setupDatePickers();
+openPwaShortcut();
+window.addEventListener('hashchange',openPwaShortcut);
+
+function openPwaShortcut(){
+  if(location.hash==='#fleet') showPage('fleet');
+  if(location.hash==='#fuel'&&getCar(state.currentCarId)){
+    showPage('fuel');
+    openFuelModal();
+  }
+}
 
 // ─── FILE SYNC STARTUP ───────────────────────────────────────
 // Initialize the File System Access sync and check for newer remote data.
@@ -6032,7 +6274,7 @@ function csvDateToISO(s){
 
 // Map textual fuel type to internal id
 function csvFuelTypeToId(s){
-  const v = (s||'').trim().toLowerCase();
+  const v = (s||'').trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
   if(v.includes('diesel premium')) return 'dp';
   if(v.includes('diesel'))         return 'd';
   if(v.includes('lpg'))            return 'lpg';
@@ -6337,9 +6579,16 @@ const CAR_MODELS = {
 
 
 // ─── PWA — Service Worker registration ───────────────────────
-// Only runs over HTTP/HTTPS — silently skipped on file:// so the
-// app continues to work without any changes when opened directly.
-if(location.protocol!=='file:'&&'serviceWorker' in navigator) doRegister();
+// The PWA uses a single static manifest over HTTP(S). Local files skip manifest discovery.
+function initializePwa(){
+  if(location.protocol!=='http:'&&location.protocol!=='https:') return;
+  const manifest=document.createElement('link');
+  manifest.rel='manifest';
+  manifest.href='./manifest.json';
+  document.head.appendChild(manifest);
+  if(window.top===window&&'serviceWorker' in navigator) doRegister();
+}
+initializePwa();
 
 function doRegister() {
   // Auto-reload when the new SW takes control (skipWaiting already called in SW)
@@ -6418,15 +6667,14 @@ function triggerPwaInstall() {
 function confirmDeleteAll() {
   const cs = state.lang === 'cs';
   if (!confirm(cs ? 'Opravdu smazat veškerá data? Tuto akci nelze vzít zpět.' : 'Delete all data? This cannot be undone.')) return;
-  state.cars = []; state.records = []; state.fuels = []; state.reminders = [];
-  state.currentCarId = null;
-  saveData(); renderAll(); showToast(cs ? 'Data smazána' : 'Data deleted', 'success');
+  if(!saveData({cars:[],records:[],fuels:[],reminders:[],jobs:[],currentCarId:null})) return;
+  renderAll(); showToast(cs ? 'Data smazána' : 'Data deleted', 'success');
 }
 function confirmDeleteOperational() {
   const cs = state.lang === 'cs';
-  if (!confirm(cs ? 'Smazat všechny záznamy servisu a tankování? Vozidla zůstanou.' : 'Delete all service records and fuel entries? Vehicles will be kept.')) return;
-  state.records = []; state.fuels = []; state.reminders = [];
-  saveData(); renderAll(); showToast(cs ? 'Provozní data smazána' : 'Operational data deleted', 'success');
+  if (!confirm(cs ? 'Smazat všechny záznamy servisu, tankování a ručně zadané připomínky? Vozidla a plánované zakázky zůstanou.' : 'Delete all service records, fuel entries and manual reminders? Vehicles and work orders will be kept.')) return;
+  if(!saveData({records:[],fuels:[],reminders:[]})) return;
+  renderAll(); showToast(cs ? 'Provozní data smazána' : 'Operational data deleted', 'success');
 }
 function clearSearchInput() {
   const el = document.getElementById('topbar-search');
@@ -6575,10 +6823,9 @@ function checkAndNotifyReminders(){
   let dirty = false;
   for(const rem of state.reminders){
     if(rem.notify === false) continue;
-    // Skip cars in storage/restoration (auto-reminders are generated elsewhere,
-    // but for manual reminders too: a paused car should not be nagged)
+    // Notify only for cars shown in the active reminders view.
     const car = rem.carId ? getCar(rem.carId) : null;
-    if(car && isCarSuspended(car)) continue;
+    if(car && (isCarArchived(car)||isCarSuspended(car))) continue;
     // Anti-spam — if we recently notified this reminder, hold off
     if(rem.lastNotifiedAt){
       const last = new Date(rem.lastNotifiedAt).getTime();
@@ -6764,7 +7011,14 @@ document.addEventListener('click', function _clickDispatch(e) {
     case 'closeCswMenu':        closeCswMenu(); break;
     case 'toggleCswMenu':       toggleCswMenu(); break;
     case 'selectAnalyticsMonth': selectAnalyticsMonth(el); break;
-    case 'toggleConsumptionTrend': toggleConsumptionTrend(el); break;
+    case 'openConsumptionTrend': openConsumptionTrend(d.id,d.fromFleet==='true'); break;
+    case 'openFleetConsumption': openFleetConsumption(); break;
+    case 'openMonthlyCosts':     openMonthlyCosts(d.id); break;
+    case 'openTotalExpenses':    openTotalExpenses(d.id); break;
+    case 'openMileageDetail':    openMileageDetail(d.id,d.period); break;
+    case 'openAdministrationCosts': openExpenseDetail('administration'); break;
+    case 'openServiceCosts':       openExpenseDetail('service'); break;
+    case 'closeAnalyticsDialog': document.getElementById('analytics-dialog').close(); break;
     case 'selectConsumptionPoint': selectConsumptionPoint(el); break;
     case 'stepConsumptionPoint': stepConsumptionPoint(el); break;
     case 'toggleEditSection':   toggleEditSection(d.id); break;

@@ -1,6 +1,6 @@
 {
-  "exportedAt": "2026-06-17T13:10:47Z",
-  "savedAt": "2026-06-17T13:10:47Z",
+  "exportedAt": "2026-12-04T07:30:00Z",
+  "savedAt": "2026-12-04T07:30:00Z",
   "lang": "cs",
   "settings": {
     "tireReminders": true,
@@ -111,10 +111,11 @@
       "tyres": false,
       "stk": "2027-04-10",
       "ins": "2026-03-15",
-      "vignette": "2026-01-31",
+      "vignette": "2026-12-11",
       "classification": "youngtimer",
       "salePrice": 720000,
-      "saleAdUrl": "https://www.sauto.cz/osobni/detail/honda/civic/type-r"
+      "saleAdUrl": "https://www.sauto.cz/osobni/detail/honda/civic/type-r",
+      "vignetteWarn": 10
     },
     {
       "id": "c_bmw_5",
@@ -275,6 +276,21 @@
       "decommissioned": "2024-08-15",
       "note": "Sběratelská 110 R, prodáno do soukromé sbírky.",
       "tyres": false
+    },
+    {
+      "id": "demo_phev",
+      "make": "Škoda",
+      "model": "Octavia iV",
+      "year": 2021,
+      "status": "operational",
+      "classification": "standard",
+      "fuelType": "phev",
+      "startOdo": 65400,
+      "acquired": "2026-09-10",
+      "color": "#6c8fff",
+      "note": "Ukázkový plug-in hybrid pro porovnání spotřeby paliva a elektřiny.",
+      "stk": "2027-07-14",
+      "pov": "2027-09-10"
     }
   ],
   "records": [
@@ -1417,6 +1433,61 @@
       "price": 0,
       "note": "Prodáno za 220 000 Kč (mimo evidenci výdajů)",
       "createdAt": "2024-08-15T00:00:00Z"
+    },
+    {
+      "id": "demo_audi_service",
+      "carId": "c_audi_a4",
+      "date": "2026-10-13",
+      "odo": 187100,
+      "desc": "Olej a filtry",
+      "cat": "Servis a opravy",
+      "qty": 1,
+      "price": 3950,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_honda_vignette",
+      "carId": "c_honda_civic",
+      "date": "2026-12-02",
+      "odo": 44050,
+      "desc": "Dálniční známka na 10 dní",
+      "cat": "Administrativa",
+      "qty": 1,
+      "price": 300,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_purchase",
+      "carId": "demo_phev",
+      "date": "2026-09-10",
+      "odo": 65400,
+      "desc": "Pořízení vozu",
+      "cat": "Nákup vozidla",
+      "qty": 1,
+      "price": 499000,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_tyres",
+      "carId": "demo_phev",
+      "date": "2026-10-15",
+      "odo": 66900,
+      "desc": "Zimní pneumatiky",
+      "cat": "Pneumatiky a kola",
+      "qty": 4,
+      "price": 2200,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_refund",
+      "carId": "demo_phev",
+      "date": "2026-11-24",
+      "odo": 68520,
+      "desc": "Vrácená záloha za nabíjecí kabel",
+      "cat": "Vybavení a vzhled",
+      "qty": 1,
+      "price": -1800,
+      "note": "Ukázkový záznam"
     }
   ],
   "fuels": [
@@ -6543,6 +6614,259 @@
       "fullTank": true,
       "note": "Sraz veteránů",
       "createdAt": "2025-08-09T00:00:00Z"
+    },
+    {
+      "id": "demo_audi_late_1",
+      "carId": "c_audi_a4",
+      "date": "2026-07-11",
+      "odo": 185000,
+      "fuelTypeId": "d",
+      "liters": 47.1,
+      "cost": 1718,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_audi_late_2",
+      "carId": "c_audi_a4",
+      "date": "2026-08-08",
+      "odo": 185680,
+      "fuelTypeId": "d",
+      "liters": 44.5,
+      "cost": 1624,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_audi_late_3",
+      "carId": "c_audi_a4",
+      "date": "2026-09-04",
+      "odo": 186075,
+      "fuelTypeId": "d",
+      "liters": 20.0,
+      "cost": 720,
+      "fullTank": false,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_audi_late_4",
+      "carId": "c_audi_a4",
+      "date": "2026-09-19",
+      "odo": 186285,
+      "fuelTypeId": "d",
+      "liters": 21.8,
+      "cost": 796,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_audi_late_5",
+      "carId": "c_audi_a4",
+      "date": "2026-10-10",
+      "odo": 187020,
+      "fuelTypeId": "d",
+      "liters": 47.2,
+      "cost": 1700,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_audi_late_6",
+      "carId": "c_audi_a4",
+      "date": "2026-11-02",
+      "odo": 187675,
+      "fuelTypeId": "d",
+      "liters": 47.8,
+      "cost": 1769,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_audi_late_7",
+      "carId": "c_audi_a4",
+      "date": "2026-11-20",
+      "odo": 188310,
+      "fuelTypeId": "d",
+      "liters": 49.5,
+      "cost": 1856,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_audi_late_8",
+      "carId": "c_audi_a4",
+      "date": "2026-12-02",
+      "odo": 188890,
+      "fuelTypeId": "d",
+      "liters": 43.8,
+      "cost": 1621,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_fuel_1",
+      "carId": "demo_phev",
+      "date": "2026-09-10",
+      "odo": 65400,
+      "fuelTypeId": "p95",
+      "liters": 31.0,
+      "cost": 1166,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_fuel_2",
+      "carId": "demo_phev",
+      "date": "2026-09-24",
+      "odo": 65990,
+      "fuelTypeId": "p95",
+      "liters": 30.2,
+      "cost": 1138,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_fuel_3",
+      "carId": "demo_phev",
+      "date": "2026-10-05",
+      "odo": 66530,
+      "fuelTypeId": "p95",
+      "liters": 31.4,
+      "cost": 1162,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_fuel_4",
+      "carId": "demo_phev",
+      "date": "2026-10-19",
+      "odo": 67100,
+      "fuelTypeId": "p95",
+      "liters": 30.8,
+      "cost": 1112,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_fuel_5",
+      "carId": "demo_phev",
+      "date": "2026-11-04",
+      "odo": 67690,
+      "fuelTypeId": "p95",
+      "liters": 31.7,
+      "cost": 1179,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_fuel_6",
+      "carId": "demo_phev",
+      "date": "2026-11-19",
+      "odo": 68295,
+      "fuelTypeId": "p95",
+      "liters": 32.5,
+      "cost": 1217,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_fuel_7",
+      "carId": "demo_phev",
+      "date": "2026-12-01",
+      "odo": 68910,
+      "fuelTypeId": "p95",
+      "liters": 33.2,
+      "cost": 1245,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_charge_1",
+      "carId": "demo_phev",
+      "date": "2026-10-29",
+      "odo": 67500,
+      "fuelTypeId": "elec",
+      "liters": 11.0,
+      "cost": 66,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_charge_2",
+      "carId": "demo_phev",
+      "date": "2026-11-02",
+      "odo": 67578,
+      "fuelTypeId": "elec",
+      "liters": 11.8,
+      "cost": 71,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_charge_3",
+      "carId": "demo_phev",
+      "date": "2026-11-08",
+      "odo": 67800,
+      "fuelTypeId": "elec",
+      "liters": 6.6,
+      "cost": 40,
+      "fullTank": false,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_charge_4",
+      "carId": "demo_phev",
+      "date": "2026-11-11",
+      "odo": 67870,
+      "fuelTypeId": "elec",
+      "liters": 10.8,
+      "cost": 64,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_charge_5",
+      "carId": "demo_phev",
+      "date": "2026-11-17",
+      "odo": 68140,
+      "fuelTypeId": "elec",
+      "liters": 11.0,
+      "cost": 65,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_charge_6",
+      "carId": "demo_phev",
+      "date": "2026-11-22",
+      "odo": 68430,
+      "fuelTypeId": "elec",
+      "liters": 12.0,
+      "cost": 72,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_charge_7",
+      "carId": "demo_phev",
+      "date": "2026-11-28",
+      "odo": 68755,
+      "fuelTypeId": "elec",
+      "liters": 11.5,
+      "cost": 69,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_phev_charge_8",
+      "carId": "demo_phev",
+      "date": "2026-12-02",
+      "odo": 68990,
+      "fuelTypeId": "elec",
+      "liters": 12.1,
+      "cost": 73,
+      "fullTank": true,
+      "note": "Ukázkový záznam"
     }
   ],
   "reminders": [

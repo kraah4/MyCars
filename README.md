@@ -1,6 +1,6 @@
 # MyCars — Vehicle Maintenance Tracker
 
-**Version:** 3.21.0 · **Build:** 20261202-008
+**Version:** 3.22.0 · **Build:** 20261204-013
 **Author:** kraah  
 **License:** GNU GPL v3 (with §7 attribution requirement — see `LICENSE`)  
 **Live:** https://kraah4.github.io/MyCars/MyCars.html  
@@ -16,12 +16,13 @@ The app entry point is `MyCars.html` (markup + styles) with all logic in `mycars
 
 ---
 
-## What's new in 3.21.0
+## What's new in 3.22.0
 
-- **Analytics** adds a per-vehicle consumption trend and selectable monthly expense details. The monthly chart displays refunds below zero.
-- **Statistics** use the same definition of recorded months in Overview and Comparison. Litres and kWh are calculated separately, mileage periods end today, and the Diary shows each item’s extended cost (quantity × unit price).
-- **Motorway vignettes** can be removed from a reminder by button or left swipe. The vehicle detail uses a text **Edit** button, and interface labels and notifications use plain text and icons.
-- **Responsive layout and Glass** keep charts and comparison tables independently scrollable and use solid backgrounds where controls overlap content.
+- **Expense breakdowns** rank categories by amount and show proportional colour bars for an individual vehicle or the selected fleet. Service and administration are tracked separately and both count toward operating costs.
+- **Mileage and consumption** add an interactive monthly mileage chart with per-vehicle totals, a year-to-date mileage breakdown, and a fleet consumption breakdown with links to individual trends.
+- **Layout and forms** improve narrow-screen layouts for Settings, the Diary, the vehicle wizard, and analytics dialogs. The vehicle wizard can be cancelled on mobile, and the Glass theme uses an opaque edit action bar.
+- **Data handling** recognises Czech electricity labels in CSV imports, removes linked work orders when a vehicle is deleted, and keeps displayed fuel entries in sync with storage when a delete fails. PWA updates preserve other applications' caches.
+- **PWA metadata** uses a single static manifest and PNG icons over HTTP(S). Opening the app directly from disk skips manifest discovery.
 
 Find the installed version and build in **Settings → About**.
 
@@ -196,19 +197,29 @@ Liquid fuel and electricity use separate units and calculation intervals.
 
 ### Consumption trend (Analytics)
 
-In **Analytics → Overview**, select one vehicle and open **Avg. consumption** using the card marked with a coloured lower-right corner. The chart opens below the card.
+In **Analytics → Overview**, select one vehicle and open **Avg. consumption** using the card marked with a coloured lower-right corner. The vehicle dashboard opens the same trend for the current vehicle. The chart opens in a dialog that fills the screen in phone landscape. The consumption scale stays visible while you scroll through dates.
 
 - Each point shows consumption for a dated interval between full refuels or charges. Select a point to see its dates, quantity and distance, or use the previous and next measurement buttons.
-- Starting with the fifth dated measurement, the trend shows the total quantity divided by the total distance over the five most recent plotted intervals, multiplied by 100.
+- With at least two dated measurements, a dashed line shows the preliminary distance-weighted average. Starting with the fifth measurement, the trend uses the five most recent plotted intervals. A solid line connects the full five-measurement values when at least two are available.
 - Liquid fuel (l/100 km) and electricity (kWh/100 km) have separate charts. The vehicle switcher controls which vehicle is plotted.
+
+In an all-vehicle view, **Avg. consumption** opens a breakdown by vehicle. It shows the distance-weighted average, quantity, distance and measurement count for the selected group and for each vehicle, separately for litres and kWh. Open an individual chart directly from this breakdown.
+
+### Expense breakdowns
+
+Under **Analytics → Overview**, open **Operating costs / month** to see how the average is calculated. The detail shows the expense totals, the number of months used and the service, administration and fuel breakdown for each month. The monthly operating cost amounts in **Comparison** open the same detail for the chosen vehicle.
+
+In **Analytics → Overview → Costs**, open **Total spent** to see lifetime expenses by category for the current vehicle or vehicle group. The same card in the vehicle dashboard opens the breakdown for that vehicle. The breakdown includes vehicle purchases, fuel and charging, undated entries and refunds. Categories are sorted by amount from highest to lowest, with coloured bars scaled to the size of each amount. Hover over a statistical card to see what the figure includes.
+
+In **Analytics → Overview → Costs**, open **Administration** to see individual entries from that category for the current vehicle selection. The detail includes entries without a date. Administration expenses count toward operating costs. In the Service section, open **Total service** for the separate list of service expenses.
 
 ### Cost per km
 
 ```text
-costPerKm = (serviceCost + fuelCost) ÷ kmDriven
+costPerKm = (serviceCost + administrationCost + fuelCost) ÷ kmDriven
 ```
 
-- `serviceCost` excludes the **Vehicle purchase** category
+- `serviceCost` excludes **Administration** and **Vehicle purchase**
 - `kmDriven = maxOdometer − startingOdometer`
 - Vehicle purchase is shown as a separate stat card and never included in running-cost metrics
 
@@ -246,11 +257,11 @@ kmThisYear = maxOdo(current year) − maxOdo(before Jan 1 of current year)
 
 ### Monthly chart (Analytics)
 
-- Y-axis scales to the plotted service and fuel amounts. Net refunds in either category extend below zero. Vehicle purchase is excluded.
-- Red bars = service expenses · Blue bars = fuel expenses
-- Dashed line = monthly average (service + fuel)
-- The chart shows up to 12 months with recorded service or fuel costs, excluding vehicle purchases. The total and average refer to the displayed months.
-- Select a month by mouse, touch or keyboard to see its service and fuel breakdown and up to three service items below the chart.
+- Y-axis scales to the plotted service, administration and fuel amounts. Net refunds in any category extend below zero. Vehicle purchase is excluded.
+- Red bars = service expenses · Amber bars = administration expenses · Blue bars = fuel expenses
+- Dashed line = monthly operating cost average (service + administration + fuel)
+- The chart shows up to 12 months with recorded service, administration or fuel costs, excluding vehicle purchases. The total and average refer to the displayed months.
+- Select a month by mouse, touch or keyboard to see its service, administration and fuel breakdown and up to three expense records below the chart.
 
 ---
 
@@ -347,13 +358,13 @@ Events are grouped by month with sticky `Month YYYY` headers. Each item shows a 
 
 A ready-to-import demo dataset lives in [`mycars_showcase_data.json`](mycars_showcase_data.json). It covers all 6 vehicle statuses and all 4 classifications:
 
-- **Operational:** Audi A4 Avant, BMW 530d xDrive (daily drivers)
+- **Operational:** Audi A4 Avant, BMW 530d xDrive and Škoda Octavia iV (plug-in hybrid)
 - **For sale:** Honda Civic Type R (with asking price + listing URL)
 - **In restoration:** Škoda 1000 MB (1967, veterán) — mid-restoration
 - **Archive (sold):** Lexus IS 250, Audi Q7, Alfa Giulia, VW Transporter, Škoda 110 R Coupé
 - **Archive (decommissioned):** BMW 320i (totalled after rear-end collision)
 
-It also includes four sample **jobs** spanning *planned*, *in_progress* and *done* statuses, plus the matching reminders.
+It also includes four sample **jobs** spanning *planned*, *in_progress* and *done* statuses, plus the matching reminders. Recent sample entries cover partial refuels, charging, a refund and a short-term motorway vignette.
 
 To try it, open **Data management → Import data (JSON)** and select `mycars_showcase_data.json`.
 
@@ -408,7 +419,7 @@ MyCars supports automatic file-based synchronization via the **File System Acces
 
 | Action | Deletes | Keeps |
 | --- | --- | --- |
-| Delete operational data | All records, fuel entries, reminders | Vehicles and their profiles |
+| Delete operational data | Expense records, fuel entries and manual reminders | Vehicles, profiles and work orders |
 | Delete everything | All data | — |
 
 ---
@@ -514,16 +525,17 @@ Datum,Typ paliva,Tankováno litrů,Cena za litr,Celková cena,Stav tachometru,Km
 
 | Card | Formula | Notes |
 | --- | --- | --- |
-| Total expenses | service + fuel + vehicle purchase | All-time |
+| Total expenses | service + administration + fuel + vehicle purchase | Open the card to see lifetime totals by category |
 | Vehicle purchase | Records in "Vehicle purchase" category | Hidden if zero |
-| Cost per km | (service + fuel) ÷ km driven | Excludes purchase |
+| Administration | Records in "Administration" category | Open the card to see all included entries |
+| Cost per km | (service + administration + fuel) ÷ km driven | Excludes purchase |
 | Fuel cost per km | fuel cost ÷ km driven | |
 | Avg consumption | Full-tank method | l/100 km or kWh/100 km. Select one vehicle to open its trend. |
 | Avg / month | total ÷ active months | Incl. purchase |
 | Service / month | service ÷ active months | |
 | Fuel / month | fuel ÷ active months | |
-| Total driven | maxOdometer − startingOdometer | km |
-| km this year | Max odo in current year − last odo before Jan 1 | Dashboard + Analytics |
+| Total driven | maxOdometer − startingOdometer | Open the stacked monthly chart and select a month to see the distance by vehicle. Additional mileage from undated readings is shown separately. |
+| km this year | Max odo in current year − last odo before Jan 1 | In the vehicle dashboard, open the card for a monthly breakdown and the highest recorded increase. Monthly increases are assigned to the month of the reading. |
 | Avg km / year | km driven ÷ (active months ÷ 12) | |
 
 ---
@@ -652,8 +664,10 @@ The `settings` object inside the stored JSON:
 
 The Service Worker (`mycars-sw.js`) uses a **cache-first** strategy for the app shell.
 
-- On first successful service worker installation, `MyCars.html`, `mycars.js` and `manifest.json` are cached for offline use.
+- On first successful service worker installation, `MyCars.html`, `mycars.js`, `manifest.json` and the app icons are cached for offline use.
 - When the browser detects an updated worker, the worker refreshes the app cache and takes control. Open app pages reload when control changes.
+
+To block framing on a host that supports custom response headers, set `Content-Security-Policy: frame-ancestors 'none'` as an HTTP header.
 
 **For developers:** Update `APP_VERSION` and `APP_BUILD` in `mycars.js`, the release metadata in this README and `mycars-sw.js`, and the service worker’s `CACHE_NAME` for every release. The build identifier uses `YYYYMMDD-NNN` (date plus the build sequence for that date).
 
@@ -661,14 +675,25 @@ The Service Worker (`mycars-sw.js`) uses a **cache-first** strategy for the app 
 
 ## Regression tests
 
-Run `node tests/regression.test.cjs` to test local saves, record conversion,
-backup validation, folder sync, statistics, and consumption chart interactions using simulated browser APIs. No packages
-are required.
+Run `node tests/regression.test.cjs` for saves, forms, archive and restore,
+backup and CSV import, folder sync, and analytics. Run `node tests/service-worker.test.cjs`
+for shell caching, offline requests and cache updates. Both suites simulate
+browser APIs and require no Node packages.
 
 Run `python tests/responsive.test.py` with PySide6 and Qt WebEngine installed to
-check layout from 320 to 1280 CSS pixels, including short windows. The suite
-uses a temporary browser profile with showcase data and loads the app from
-disk. Set `QT_QPA_PLATFORM=offscreen` to run it without a desktop session.
+check layout from 320 to 1280 CSS pixels, analytics dialogs, and the vehicle,
+record, charging, service and reminder forms. The suite loads the app from disk
+in a temporary browser profile and uses showcase and synthetic data.
+The suite defaults to the offscreen Qt platform for reproducible viewport sizes.
+Set `QT_QPA_PLATFORM=wayland` or `QT_QPA_PLATFORM=xcb` to test with a desktop window.
+
+Run `python3 tests/responsive.test.py --falkon` and open the printed loopback
+URL in Falkon to run the same checks without PySide6. The test copy uses
+showcase data with storage scoped to the local test URL. This mode checks
+layout and interactions, including 440×956 and 956×440 CSS pixels for the
+iPhone 17 Pro Max layout. Use an actual iPhone for safe-area insets, touch
+gestures and the installed PWA. Native file/directory access, notification
+permissions and offline PWA startup need checks in supporting browsers.
 
 ## License
 
