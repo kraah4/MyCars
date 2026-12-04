@@ -104,7 +104,6 @@ let state = {
   sortField:'date', sortDir:-1, fuelSortField:'date', fuelSortDir:-1,
   filterCat:'', search:'', fuelSearch:'', carSearch:'',
   page:1, fuelPage:1, pageSize:25,
-  selectedRecordId:null,
   selectedColor:'#e8c547',
   settings:{ tireReminders:true, theme:'dark', notificationsEnabled:false },
   analyticsCarId:null,  // null = all active | '__all__' = all incl. inactive | carId = single car
@@ -2425,7 +2424,6 @@ function renderRecords(){
   const topCat=Object.entries(topCatMap).sort((a,b)=>b[1]-a[1])[0];
 
   el.innerHTML=`
-  <div class="records-layout">
   <div class="records-master">
     <div class="stats-grid record-stats">
       <div class="stat-card yellow" title="${cs?'Součet výdajů ze všech kategorií záznamů':'Sum of expenses across all record categories'}">
@@ -2476,7 +2474,7 @@ function renderRecords(){
     </tr></thead><tbody>
     ${paged.length?paged.map(r=>{
       const sid=safeId(r.id);
-      return `<tr data-rid="${esc(r.id)}" data-action="selectRecord" data-id="${sid}" class="${state.selectedRecordId===r.id?'record-selected':''}">
+      return `<tr class="history-edit-row" data-action="openRecordModal" data-id="${sid}">
       <td class="td-mono td-muted">${fmtDate(r.date)}</td>
       <td class="td-mono td-muted col-odo">${fmtNum(r.odo)}</td>
       <td>${esc(r.desc)}${r.note?`<br><small style="color:var(--text3)">${esc(r.note)}</small>`:''}</td>
@@ -2485,7 +2483,7 @@ function renderRecords(){
       <td class="td-right td-mono col-uprice">${fmtMoney(r.price)}</td>
       <td class="td-right td-mono">${fmtMoney(recordCost(r))}</td>
       <td><div class="row-actions">
-        <button type="button" class="btn btn-ghost compact-action" data-action="selectRecord" data-id="${sid}" data-stop-propagation="1" aria-label="${state.lang==='cs'?'Upravit záznam':'Edit record'}">${state.lang==='cs'?'Upravit':'Edit'}</button>
+        <button type="button" class="btn btn-ghost compact-action" data-action="openRecordModal" data-id="${sid}" aria-label="${state.lang==='cs'?'Upravit záznam':'Edit record'}">${state.lang==='cs'?'Upravit':'Edit'}</button>
         <button class="row-btn del" data-action="deleteRecord" data-id="${sid}" title="${state.lang==='cs'?'Smazat záznam':'Delete record'}">✕</button>
       </div></td>
     </tr>`;
@@ -2493,120 +2491,10 @@ function renderRecords(){
     </tbody></table></div>
     ${renderHistoryPagination(state.page,pages,'changePage')}
   </div>
-  </div>
-  <div class="records-detail" id="records-detail"></div>
   </div>`;
-  if(state.selectedRecordId) renderRecordDetail();
 }
 function sortBy(f){if(state.sortField===f)state.sortDir*=-1;else{state.sortField=f;state.sortDir=-1;}renderRecords();}
 function changePage(d){state.page+=d;renderRecords();}
-
-// ─── RECORDS DETAIL PANEL ───────────────────────────────────────────
-function selectRecord(id){
-  // On narrow screens keep using the modal; on wide screens use the inline panel
-  if(window.innerWidth<1200){openRecordModal(id);return;}
-  state.selectedRecordId=id;
-  document.querySelectorAll('.records-master tbody tr').forEach(tr=>{
-    tr.classList.toggle('record-selected',tr.dataset.rid===id);
-  });
-  renderRecordDetail();
-}
-
-function closeRecordDetail(){
-  state.selectedRecordId=null;
-  document.querySelectorAll('.records-master tbody tr').forEach(tr=>tr.classList.remove('record-selected'));
-  const panel=document.getElementById('records-detail');
-  if(panel) panel.innerHTML=recordDetailEmptyHtml();
-}
-
-function recordDetailEmptyHtml(){
-  const cs=state.lang==='cs';
-  return`<div class="records-detail-empty">
-    <div class="records-detail-empty-icon">←</div>
-    <div style="font-size:.9rem;color:var(--text2)">${cs?'Vyberte záznam ze seznamu':'Select a record from the list'}</div>
-    <div style="font-size:.78rem">${cs?'Klikněte na řádek pro detail a editaci':'Click a row to view details and edit'}</div>
-  </div>`;
-}
-
-function renderRecordDetail(){
-  const panel=document.getElementById('records-detail');
-  if(!panel) return;
-  const id=state.selectedRecordId;
-  if(!id){panel.innerHTML=recordDetailEmptyHtml();return;}
-  const rec=state.records.find(r=>r.id===id);
-  if(!rec){state.selectedRecordId=null;panel.innerHTML=recordDetailEmptyHtml();return;}
-  const cs=state.lang==='cs';
-  panel.innerHTML=`
-    <div class="records-detail-head">
-      <div class="records-detail-title">${cs?'Detail záznamu':'Record detail'}</div>
-      <button class="modal-close" data-action="closeRecordDetail" title="${cs?'Zavřít':'Close'}">&#x2715;</button>
-    </div>
-    <div class="records-detail-body">
-      <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label">${t('date')}</label>
-          <div class="date-triple" id="ri-date-wrap">
-            <input type="number" class="dt-d" id="ri-date-d" placeholder="DD" min="1" max="31">
-            <span class="dt-sep">.</span>
-            <input type="number" class="dt-m" id="ri-date-m" placeholder="MM" min="1" max="12">
-            <span class="dt-sep">.</span>
-            <input type="number" class="dt-y" id="ri-date-y" placeholder="RRRR" min="1900" max="2099">
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">${t('odo')}</label>
-          <input type="number" class="form-input" id="ri-odo">
-        </div>
-        <div class="form-group full">
-          <label class="form-label required">${t('desc')}</label>
-          <input type="text" class="form-input" id="ri-desc" maxlength="200">
-        </div>
-        <div class="form-group full">
-          <label class="form-label required">${t('cat')}</label>
-          <select class="form-select" id="ri-cat">
-            ${CATEGORIES[state.lang].map((c,i)=>`<option value="${CATEGORIES.cs[i]}">${c}</option>`).join('')}
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label required">${t('qty')}</label>
-          <input type="number" class="form-input" id="ri-qty" step="0.01" min="0.01">
-        </div>
-        <div class="form-group">
-          <label class="form-label">${t('unit_price')}</label>
-          <input type="number" class="form-input" id="ri-price" step="0.01">
-        </div>
-        <div class="form-group full">
-          <label class="form-label">${cs?'Poznámka':'Note'}</label>
-          <textarea class="form-textarea" id="ri-note" maxlength="2000"></textarea>
-        </div>
-      </div>
-      <div id="ri-errors" class="form-errors" role="status"></div>
-    </div>
-    <div class="records-detail-foot">
-      <button class="btn btn-danger" data-action="deleteRecord" data-id="${safeId(rec.id)}" style="margin-right:auto">${cs?'Smazat':'Delete'}</button>
-      <button class="btn btn-ghost" data-action="closeRecordDetail">${cs?'Zrušit':'Cancel'}</button>
-      <button class="btn btn-primary" data-action="saveRecordInline">${t('save')}</button>
-    </div>`;
-  // Fill values after DOM is ready (avoids HTML-escaping issues)
-  setDateTriple('ri-date',rec.date||'');
-  document.getElementById('ri-odo').value=rec.odo||'';
-  document.getElementById('ri-desc').value=rec.desc||'';
-  const catSel=document.getElementById('ri-cat');
-  if(catSel) catSel.value=rec.cat||'';
-  document.getElementById('ri-qty').value=rec.qty??1;
-  document.getElementById('ri-price').value=rec.price??'';
-  document.getElementById('ri-note').value=rec.note||'';
-  initDateTripleNav('ri-date');
-}
-
-function saveRecordInline(){
-  const record=state.records.find(item=>item.id===state.selectedRecordId);
-  if(!record) return;
-  const values=readRecordForm('ri',record.carId,'ri-errors');
-  if(!values||!commitRecord(record.id,values)) return;
-  showToast(t('save'),'success');
-  renderRecords();
-}
 
 // ─── FUEL PAGE ───────────────────────────────────────────────
 function renderFuelPage(){
@@ -2675,7 +2563,7 @@ function renderFuelPage(){
         const ppl=f.liters>0&&f.cost!=null?f.cost/f.liters:null;
         const cons=byRefuelId.get(f.id);
         const fid=safeId(f.id);
-        return`<tr>
+        return`<tr class="history-edit-row" data-action="openFuelModal" data-id="${fid}">
           <td class="td-mono td-muted">${fmtDate(f.date)}</td>
           <td class="td-mono td-muted">${fmtNum(f.odo)}</td>
           <td><span class="fuel-badge">${esc(fuelTypeLabel(f.fuelTypeId))}</span></td>
@@ -4200,25 +4088,34 @@ function populateEntryCars(select,carId){
   select.innerHTML=placeholder+state.cars.map(c=>`<option value="${esc(c.id)}" ${carId===c.id?'selected':''}>${esc(c.make||'')} ${esc(c.model||c.name||'')} ${c.plate?'('+esc(c.plate)+')':''}</option>`).join('');
 }
 
+function recordCategoryOptions(category){
+  const selected=normalizeCat(category)||'';
+  let extra='';
+  if(!selected){
+    const placeholder=state.lang==='cs'?'— Vyberte kategorii —':'— Select category —';
+    extra=`<option value="" disabled selected hidden>${placeholder}</option>`;
+  } else if(!CATEGORIES.cs.includes(selected)){
+    extra=`<option value="${esc(selected)}" selected>${esc(selected)}</option>`;
+  }
+  return extra+CATEGORIES[state.lang].map((label,index)=>{
+    const value=CATEGORIES.cs[index];
+    return `<option value="${value}"${value===selected?' selected':''}>${label}</option>`;
+  }).join('');
+}
+
 function openRecordModal(recordId,carId=state.currentCarId){
-  pendingRecordJobId=null;
-  state.editingRecordId=recordId||null;
   const rec=recordId?state.records.find(r=>r.id===recordId):null;
+  if(recordId&&!rec) return;
+  pendingRecordJobId=null;
+  state.editingRecordId=rec?.id??null;
   document.getElementById('record-modal-title').textContent=rec?t('edit_record'):t('new_record');
   const carSel=document.getElementById('r-car');
   carSel.disabled=false;
   populateEntryCars(carSel,rec?rec.carId:carId);
-  const catSel=document.getElementById('r-cat');
-  // New record: first option is an empty placeholder, user must pick one.
-  // Edit: pre-selects the record's existing category.
-  const placeholderOpt = rec
-    ? ''
-    : `<option value="" disabled selected hidden>${state.lang==='cs'?'— Vyberte kategorii —':'— Select category —'}</option>`;
-  catSel.innerHTML = placeholderOpt +
-    CATEGORIES[state.lang].map((c,i)=>`<option value="${CATEGORIES.cs[i]}" ${rec&&rec.cat===CATEGORIES.cs[i]?'selected':''}>${c}</option>`).join('');
+  document.getElementById('r-cat').innerHTML=recordCategoryOptions(rec?.cat);
   const today=new Date().toISOString().slice(0,10);
   setDateTriple('r-date', rec?.date||today);
-  document.getElementById('r-odo').value=rec?.odo||getMaxOdo(rec?.carId||carId)||'';
+  document.getElementById('r-odo').value=rec?(rec.odo??''):(getMaxOdo(carId)||'');
   document.getElementById('r-desc').value=rec?.desc||'';
   document.getElementById('r-qty').value=rec?.qty??1;
   document.getElementById('r-price').value=rec?.price??'';
@@ -4231,9 +4128,10 @@ function showFormErrors(id,errors){
   document.getElementById(id).innerHTML=errors.map(error=>'<div class="form-error">'+esc(error)+'</div>').join('');
 }
 
-function readRecordForm(prefix,carId,errorId){
-  const value=field=>document.getElementById(prefix+'-'+field).value;
-  const date=getDateTriple(prefix+'-date');
+function readRecordForm(){
+  const value=field=>document.getElementById('r-'+field).value;
+  const carId=value('car');
+  const date=getDateTriple('r-date');
   const odo=parseFloat(value('odo'))||0;
   const desc=value('desc').trim();
   const cat=value('cat');
@@ -4247,7 +4145,7 @@ function readRecordForm(prefix,carId,errorId){
   if(!desc) errors.push(t('desc')+': '+t('required_field'));
   if(!cat) errors.push(t('cat')+': '+(cs?'vyberte kategorii':'please select a category'));
   if(!Number.isFinite(qty)||qty<=0) errors.push(t('qty')+': '+t('required_field'));
-  showFormErrors(errorId,errors);
+  showFormErrors('record-errors',errors);
   return errors.length?null:{date,odo,desc,cat,carId,qty,price,note};
 }
 
@@ -4268,7 +4166,7 @@ function commitRecord(recordId,values,jobId){
 }
 
 function saveRecord(){
-  const values=readRecordForm('r',document.getElementById('r-car').value,'record-errors');
+  const values=readRecordForm();
   if(!values||!commitRecord(state.editingRecordId,values,pendingRecordJobId)) return;
   closeModal('record-modal');
   showToast(t('save'),'success');
@@ -4278,21 +4176,21 @@ function saveRecord(){
 function deleteRecord(id){
   if(!confirm(t('confirm_delete')))return;
   if(!saveData({records:state.records.filter(r=>r.id!==id)})) return;
-  if(state.selectedRecordId===id) state.selectedRecordId=null;
   renderAll();
 }
 
 // ─── FUEL MODAL ──────────────────────────────────────────────
 function openFuelModal(fuelId,carId=state.currentCarId){
-  state.editingFuelId=fuelId||null;
   const f=fuelId?state.fuels.find(x=>x.id===fuelId):null;
+  if(fuelId&&!f) return;
+  state.editingFuelId=f?.id??null;
   document.getElementById('fuel-modal-title').textContent=f?(state.lang==='cs'?'Upravit tankování':'Edit fuel entry'):(state.lang==='cs'?'Nové tankování':'New fuel entry');
   const carSel=document.getElementById('f-car');
   populateEntryCars(carSel,f?f.carId:carId);
   populateFuelTypes(carSel.value, f?.fuelTypeId);
   const todayF=new Date().toISOString().slice(0,10);
   setDateTriple('f-date', f?.date||todayF);
-  document.getElementById('f-odo').value=f?.odo||getMaxOdo(f?.carId||carId)||'';
+  document.getElementById('f-odo').value=f?(f.odo??''):(getMaxOdo(carId)||'');
   document.getElementById('f-liters').value=f?.liters||'';
   document.getElementById('f-cost').value=f?.cost||'';
   document.getElementById('f-full').checked=f?.fullTank??true;
@@ -4313,7 +4211,10 @@ function openFuelModal(fuelId,carId=state.currentCarId){
 function populateFuelTypes(carId,selectedId){
   const opts=carId?getFuelOptions(carId):[];
   const sel=document.getElementById('f-fueltype');
-  sel.innerHTML=opts.map(o=>`<option value="${o.id}" ${o.id===selectedId?'selected':''}>${state.lang==='cs'?o.cs:o.en}</option>`).join('');
+  const historical=selectedId&&!opts.some(option=>option.id===selectedId)
+    ?`<option value="${esc(selectedId)}" selected>${esc(fuelTypeLabel(selectedId))}</option>`
+    :'';
+  sel.innerHTML=historical+opts.map(o=>`<option value="${o.id}" ${o.id===selectedId?'selected':''}>${state.lang==='cs'?o.cs:o.en}</option>`).join('');
 }
 
 function updateFuelUnits(){
@@ -5166,8 +5067,8 @@ function deleteReminder(id){state.reminders=state.reminders.filter(r=>r.id!==id)
 // ─── IMPORT / EXPORT ─────────────────────────────────────────
 // Backup schema version. Bump when the shape changes (adding/removing top-level fields).
 const BACKUP_SCHEMA_VERSION = 2;
-const APP_VERSION = '3.22.1';
-const APP_BUILD = '20261204-014';
+const APP_VERSION = '3.22.2';
+const APP_BUILD = '20261204-016';
 
 function exportData(){
   const now=new Date();
@@ -5211,7 +5112,7 @@ function applyBackup(raw, options){
     ...data,settings:{...state.settings,...data.settings},
     currentCarId:data.cars[0]?.id??null,
     analyticsCarId:null,remindersCarId:null,diaryCarId:null,
-    selectedRecordId:null,filterCat:'',search:'',fuelSearch:'',
+    filterCat:'',search:'',fuelSearch:'',
   },options)) return false;
   applyTheme();
   setLang(state.lang,false);
@@ -6610,7 +6511,7 @@ function doRegister() {
       document.addEventListener('visibilitychange', () => {
         if(document.visibilityState!=='visible'||reg.installing||activeFormDialog) return;
         const page=state.currentPage;
-        if(page==='vehicle-edit'||page==='vehicle-wizard'||(page==='records'&&state.selectedRecordId)) return;
+        if(page==='vehicle-edit'||page==='vehicle-wizard') return;
         reg.update().catch(() => {}); // The installed worker keeps serving the app when offline.
       });
 
@@ -6950,18 +6851,16 @@ document.addEventListener('click', function _clickDispatch(e) {
     // Modals — open
     case 'openCarEdit':         openCarEdit(d.id); break;
     case 'openFuelModal':       openFuelModal(d.id); break;
-    case 'openRecordModal':     openRecordModal(); break;
+    case 'openRecordModal':     openRecordModal(d.id); break;
     case 'openReminderModal':   openReminderModal(); break;
     case 'testNotification':    testNotification(); break;
     case 'openCsvImportModal':  openCsvImportModal(); break;
     // Modals — close
     case 'closeModal':          closeModal(d.id); break;
-    case 'closeRecordDetail':   closeRecordDetail(); break;
     // Saves
     case 'saveCar':             saveCar(); break;
     case 'saveFuel':            saveFuel(); break;
     case 'saveRecord':          saveRecord(); break;
-    case 'saveRecordInline':    saveRecordInline(); break;
     case 'saveReminder':        saveReminder(); break;
     case 'cancelCarEdit':       cancelCarEdit(); break;
     case 'wizardNext':          wizardNext(); break;
@@ -7001,7 +6900,6 @@ document.addEventListener('click', function _clickDispatch(e) {
     case 'changeFuelPage':      changeFuelPage(Number(d.dir)); break;
     // Car / record selection
     case 'selectCar':           selectCar(d.id); break;
-    case 'selectRecord':        selectRecord(d.id); break;
     case 'selectAnalyticsCar':  selectAnalyticsCar(d.id); break;
     case 'selectRemindersCar':  selectRemindersCar(d.id); break;
     case 'selectDiaryCar':      selectDiaryCar(d.id); break;

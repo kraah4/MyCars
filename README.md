@@ -1,6 +1,6 @@
 # MyCars — Vehicle Maintenance Tracker
 
-**Version:** 3.22.0 · **Build:** 20261204-013
+**Version:** 3.22.2 · **Build:** 20261204-016
 **Author:** kraah  
 **License:** GNU GPL v3 (with §7 attribution requirement — see `LICENSE`)  
 **Live:** https://kraah4.github.io/MyCars/MyCars.html  
@@ -15,6 +15,17 @@ MyCars is a privacy-first, offline vehicle maintenance and expense tracker. Ever
 The app entry point is `MyCars.html` (markup + styles) with all logic in `mycars.js` and an optional Service Worker (`mycars-sw.js`) for offline cache. It works over `file://` as well as any HTTP server.
 
 ---
+
+## What's new in 3.22.2
+
+- **History editing** opens the same type of dialog for service records, fuel entries and charging sessions on desktop and mobile.
+- **Imported records** retain custom categories and odometer readings when edited.
+- **Showcase data** includes a fictional Tesla Model P with full and partial charging sessions, service history and reminders.
+- **PWA updates** refresh the offline app shell for this release.
+
+## What's new in 3.22.1
+
+- **PWA updates** check for a new worker when returning to the app outside an edit form. Icons are cached independently, so an unavailable icon does not prevent updating the app shell.
 
 ## What's new in 3.22.0
 
@@ -358,13 +369,13 @@ Events are grouped by month with sticky `Month YYYY` headers. Each item shows a 
 
 A ready-to-import demo dataset lives in [`mycars_showcase_data.json`](mycars_showcase_data.json). It covers all 6 vehicle statuses and all 4 classifications:
 
-- **Operational:** Audi A4 Avant, BMW 530d xDrive and Škoda Octavia iV (plug-in hybrid)
+- **Operational:** Audi A4 Avant, BMW 530d xDrive, Tesla Model P (fictional battery-electric sample) and Škoda Octavia iV (plug-in hybrid)
 - **For sale:** Honda Civic Type R (with asking price + listing URL)
 - **In restoration:** Škoda 1000 MB (1967, veterán) — mid-restoration
 - **Archive (sold):** Lexus IS 250, Audi Q7, Alfa Giulia, VW Transporter, Škoda 110 R Coupé
 - **Archive (decommissioned):** BMW 320i (totalled after rear-end collision)
 
-It also includes four sample **jobs** spanning *planned*, *in_progress* and *done* statuses, plus the matching reminders. Recent sample entries cover partial refuels, charging, a refund and a short-term motorway vignette.
+It also includes six sample **jobs** spanning *planned*, *in_progress* and *done* statuses, plus the matching reminders. Recent sample entries cover partial refuels, charging, a refund and a short-term motorway vignette. The Model P includes 21 full and partial charges, a charging-card refund, service and tyre records, and two reminders.
 
 To try it, open **Data management → Import data (JSON)** and select `mycars_showcase_data.json`.
 
@@ -664,8 +675,8 @@ The `settings` object inside the stored JSON:
 
 The Service Worker (`mycars-sw.js`) uses a **cache-first** strategy for the app shell.
 
-- On first successful service worker installation, `MyCars.html`, `mycars.js`, `manifest.json` and the app icons are cached for offline use.
-- When the browser detects an updated worker, the worker refreshes the app cache and takes control. Open app pages reload when control changes.
+- Installation requires `MyCars.html`, `mycars.js` and `manifest.json`. Available app icons are also cached for offline use.
+- MyCars checks for updates when the app returns to the foreground outside an edit form. When a new worker takes control, open app pages reload.
 
 To block framing on a host that supports custom response headers, set `Content-Security-Policy: frame-ancestors 'none'` as an HTTP header.
 

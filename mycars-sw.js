@@ -1,6 +1,6 @@
 /**
  * MyCars — Service Worker
- * Version: 3.22.1 · Build: 20261204-014
+ * Version: 3.22.2 · Build: 20261204-016
  *
  * Strategy: Cache-first for the app shell (HTML, JavaScript and manifest).
  * When an update activates, old app caches are purged and open pages
@@ -12,7 +12,7 @@
  * after the first visit.
  */
 
-const CACHE_NAME = 'mycars-v77';
+const CACHE_NAME = 'mycars-v79';
 const FONTS_CACHE = 'mycars-fonts-v1';
 // Maximum age of a cached Google Fonts response before it must be re-validated
 // from the network (mitigates serving a compromised cached asset indefinitely).

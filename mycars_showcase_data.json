@@ -291,6 +291,41 @@
       "note": "Ukázkový plug-in hybrid pro porovnání spotřeby paliva a elektřiny.",
       "stk": "2027-07-14",
       "pov": "2027-09-10"
+    },
+    {
+      "id": "demo_tesla_model_p",
+      "make": "Tesla",
+      "model": "Model P",
+      "year": 2024,
+      "plate": "DEMO EV",
+      "status": "operational",
+      "classification": "standard",
+      "fuelType": "electric",
+      "startOdo": 21200,
+      "acquired": "2026-03-05",
+      "color": "#c84755",
+      "note": "Fiktivní ukázkový elektromobil pro test evidence nabíjení, nákladů a servisu.",
+      "stk": "2028-03-05",
+      "pov": "2027-03-05",
+      "tyreAllSeason": true,
+      "tyres": {
+        "summer": null,
+        "winter": null,
+        "allseason": {
+          "same": true,
+          "front": {
+            "width": 235,
+            "aspect": 45,
+            "rim": 18,
+            "load": 98,
+            "speed": "W",
+            "plow": 2.9,
+            "phigh": 2.9
+          },
+          "rear": null,
+          "mfgDate": "0826"
+        }
+      }
     }
   ],
   "records": [
@@ -1487,6 +1522,94 @@
       "cat": "Vybavení a vzhled",
       "qty": 1,
       "price": -1800,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_tesla_model_p_purchase",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-03-05",
+      "odo": 21200,
+      "desc": "Pořízení ukázkového elektromobilu",
+      "cat": "Nákup vozidla",
+      "qty": 1,
+      "price": 710000,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_tesla_model_p_insurance",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-03-05",
+      "odo": 21200,
+      "desc": "Povinné ručení a havarijní pojištění",
+      "cat": "Administrativa",
+      "qty": 1,
+      "price": 12800,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_tesla_model_p_cable",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-03-21",
+      "odo": 21632,
+      "desc": "Nabíjecí kabel Typ 2",
+      "cat": "Vybavení a vzhled",
+      "qty": 1,
+      "price": 3890,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_tesla_model_p_tyres",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-04-04",
+      "odo": 21998,
+      "desc": "Celoroční pneumatiky",
+      "cat": "Pneumatiky a kola",
+      "qty": 4,
+      "price": 3140,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_tesla_model_p_brakes",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-06-11",
+      "odo": 23852,
+      "desc": "Kontrola a čištění brzd",
+      "cat": "Servis a opravy",
+      "qty": 1,
+      "price": 1950,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_tesla_model_p_fluid",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-08-03",
+      "odo": 25328,
+      "desc": "Doplnění kapaliny do ostřikovačů",
+      "cat": "Provozní náplně",
+      "qty": 2,
+      "price": 119,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_tesla_model_p_filter",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-10-09",
+      "odo": 27182,
+      "desc": "Výměna kabinového filtru",
+      "cat": "Servis a opravy",
+      "qty": 1,
+      "price": 1480,
+      "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_tesla_model_p_refund",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-11-18",
+      "odo": 28286,
+      "desc": "Vrácená záloha za nabíjecí kartu",
+      "cat": "Administrativa",
+      "qty": 1,
+      "price": -400,
       "note": "Ukázkový záznam"
     }
   ],
@@ -6867,6 +6990,237 @@
       "cost": 73,
       "fullTank": true,
       "note": "Ukázkový záznam"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_01",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-03-05",
+      "odo": 21200,
+      "fuelTypeId": "elec",
+      "liters": 55.0,
+      "cost": 275,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_02",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-03-19",
+      "odo": 21566,
+      "fuelTypeId": "elec",
+      "liters": 49.5,
+      "cost": 282,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_03",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-03-29",
+      "odo": 21878,
+      "fuelTypeId": "elec",
+      "liters": 55.1,
+      "cost": 291,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_04",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-04-12",
+      "odo": 22262,
+      "fuelTypeId": "elec",
+      "liters": 57.4,
+      "cost": 303,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_05",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-04-27",
+      "odo": 22646,
+      "fuelTypeId": "elec",
+      "liters": 63.9,
+      "cost": 331,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_06",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-05-17",
+      "odo": 23156,
+      "fuelTypeId": "elec",
+      "liters": 58.4,
+      "cost": 306,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_07",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-05-29",
+      "odo": 23504,
+      "fuelTypeId": "elec",
+      "liters": 62.2,
+      "cost": 331,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_08",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-06-15",
+      "odo": 23966,
+      "fuelTypeId": "elec",
+      "liters": 58.2,
+      "cost": 293,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_09",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-06-29",
+      "odo": 24332,
+      "fuelTypeId": "elec",
+      "liters": 61.8,
+      "cost": 309,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_10",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-07-13",
+      "odo": 24746,
+      "fuelTypeId": "elec",
+      "liters": 49.9,
+      "cost": 257,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_11",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-07-28",
+      "odo": 25172,
+      "fuelTypeId": "elec",
+      "liters": 64.9,
+      "cost": 353,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_12",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-08-14",
+      "odo": 25646,
+      "fuelTypeId": "elec",
+      "liters": 59.6,
+      "cost": 309,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_13",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-08-30",
+      "odo": 26078,
+      "fuelTypeId": "elec",
+      "liters": 64.2,
+      "cost": 317,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_14",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-09-12",
+      "odo": 26468,
+      "fuelTypeId": "elec",
+      "liters": 52.4,
+      "cost": 281,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_15",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-09-24",
+      "odo": 26834,
+      "fuelTypeId": "elec",
+      "liters": 59.7,
+      "cost": 299,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_16",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-10-12",
+      "odo": 27272,
+      "fuelTypeId": "elec",
+      "liters": 57.8,
+      "cost": 296,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_17",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-10-27",
+      "odo": 27632,
+      "fuelTypeId": "elec",
+      "liters": 61.0,
+      "cost": 361,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_18",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-11-09",
+      "odo": 28046,
+      "fuelTypeId": "elec",
+      "liters": 62.7,
+      "cost": 338,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_19",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-11-23",
+      "odo": 28448,
+      "fuelTypeId": "elec",
+      "liters": 65.1,
+      "cost": 332,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_20",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-11-27",
+      "odo": 28592,
+      "fuelTypeId": "elec",
+      "liters": 18.3,
+      "cost": 146,
+      "fullTank": false,
+      "note": "Dobití na veřejné stanici"
+    },
+    {
+      "id": "demo_tesla_model_p_charge_21",
+      "carId": "demo_tesla_model_p",
+      "date": "2026-12-02",
+      "odo": 28766,
+      "fuelTypeId": "elec",
+      "liters": 49.4,
+      "cost": 286,
+      "fullTank": true,
+      "note": "Domácí nabíjení"
     }
   ],
   "reminders": [
@@ -6939,6 +7293,24 @@
       "lastDone": null,
       "warnAt": 30,
       "date": "2027-06-01"
+    },
+    {
+      "id": "demo_tesla_model_p_inspection",
+      "carId": "demo_tesla_model_p",
+      "name": "Kontrola nabíjecího konektoru",
+      "type": "date",
+      "date": "2026-12-19",
+      "time": "09:30",
+      "warnAt": 30
+    },
+    {
+      "id": "demo_tesla_model_p_tyre_check",
+      "carId": "demo_tesla_model_p",
+      "name": "Kontrola a rotace pneumatik",
+      "type": "km",
+      "lastDone": 22000,
+      "interval": 8000,
+      "warnAt": 1500
     }
   ],
   "jobs": [
@@ -7045,6 +7417,39 @@
         }
       ],
       "createdAt": "2026-03-18T00:00:00Z"
+    },
+    {
+      "id": "demo_tesla_model_p_job_done",
+      "carId": "demo_tesla_model_p",
+      "status": "done",
+      "shop": "Ukázkový EV servis",
+      "startDate": "2026-06-11",
+      "endDate": "2026-06-11",
+      "estimatedCost": 2000,
+      "finalCost": 1950,
+      "notes": "Dokončený servis brzd.",
+      "tasks": [
+        {
+          "text": "Čištění brzd a kontrola kotoučů",
+          "done": true
+        }
+      ]
+    },
+    {
+      "id": "demo_tesla_model_p_job_planned",
+      "carId": "demo_tesla_model_p",
+      "status": "planned",
+      "shop": "Ukázkový EV servis",
+      "startDate": "2026-12-19",
+      "endDate": "",
+      "estimatedCost": 1400,
+      "notes": "Předpokládaná hodinová kontrola.",
+      "tasks": [
+        {
+          "text": "Kontrola nabíjecího konektoru",
+          "done": false
+        }
+      ]
     }
   ]
 }
